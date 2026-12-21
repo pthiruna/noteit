@@ -81,3 +81,7 @@ Priority: `@urgent @high @medium @low` or `!1`–`!4`. Lists: `#name` or `#paren
 Multi-select with ⌘-click, ⇧-click, `⇧J`/`⇧K`, `v` or ⌘A, then `x`, `0–4`, `d`, `c` or ⌫ apply to all selected tasks. Drag tasks onto a folder to move them; drag folders onto folders to nest them (or onto the top/bottom edge to reorder). `m` moves the current folder from the keyboard.
 
 Task list: `j/k` move, `x` complete, `e` edit, `d` due date (`t`/`m`/`w`/`x` in the picker), `c` move to list, `0–4` priority, `s`/`⇧S` sort, `n` new, `/` filter, `⇧H` show completed, `h/l` sidebar/list.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
