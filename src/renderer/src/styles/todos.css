@@ -857,3 +857,43 @@ body.dragging-todos .nav-item.cat:not(.drop-into) {
   border-radius: 6px;
   box-shadow: inset 0 0 0 1.5px var(--accent);
 }
+.chip-btn.project-btn span {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chip-btn.project-btn.set {
+  color: #0f766e;
+}
+@media (prefers-color-scheme: dark) {
+  .chip-btn.project-btn.set {
+    color: #5eead4;
+  }
+}
+
+/* Sorting: "then by" in the toolbar and group headings in the list */
+.sort-then {
+  margin-left: 4px;
+  font-weight: 500;
+  color: var(--text-faint);
+}
+.todo-group-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px 5px;
+  font-size: 11.5px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+.todo-group-head + .todo-item {
+  border-top: none;
+}

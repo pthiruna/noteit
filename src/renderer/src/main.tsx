@@ -7,5 +7,13 @@ import './styles/app.css'
 import './styles/notes.css'
 import './styles/markdown.css'
 import './styles/todos.css'
+import './styles/directory.css'
+import './styles/tools.css'
+import './styles/issues.css'
 
-createRoot(document.getElementById('root')!).render(<App />)
+import { FloatingTimer } from './tools/FloatingTimer'
+import { ReminderAlert } from './tools/ReminderAlert'
+
+// The floating Pomodoro timer is a separate, tiny window (#float)
+// …and so is the reminder alert (#alert)
+createRoot(document.getElementById('root')!).render(location.hash === '#float' ? <FloatingTimer /> : location.hash === '#alert' ? <ReminderAlert /> : <App />)

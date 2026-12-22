@@ -1,8 +1,9 @@
-import { app, BrowserWindow, Menu, nativeTheme, net, protocol, screen, shell } from 'electron'
-import path from 'node:path'
+import { app, BrowserWindow, Menu, nativeTheme, net, protocol, screen } from 'electron'
 import { pathToFileURL } from 'node:url'
 import { resolveAssetUrl } from './attachments'
 import { flushPendingSync } from './history'
+import { initReminders, stopReminders } from './reminders'
+import { secureAndLoad, setMainWindow, webPreferences } from './windows'
 import { registerIpc } from './ipc'
 import { initNotes } from './notes'
 import { flushSettings, getSettings, saveSettings } from './settings'
@@ -65,12 +66,7 @@ function createWindow(): void {
     vibrancy: 'sidebar',
     visualEffectState: 'active',
     backgroundColor: '#00000000',
-    webPreferences: {
-      preload: path.join(__dirname, '../preload/index.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: false
-    }
+    webPreferences: webPreferences()
   })
 
   win.once('ready-to-show', () => win.show())
@@ -81,20 +77,8 @@ function createWindow(): void {
   win.on('resize', saveBounds)
   win.on('move', saveBounds)
 
-  // Links open in the default browser, never inside the app
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^(https?|mailto):/i.test(url)) shell.openExternal(url)
-    return { action: 'deny' }
-  })
-  win.webContents.on('will-navigate', (e, url) => {
-    if (url !== win.webContents.getURL()) {
-      e.preventDefault()
-      if (/^(https?|mailto):/i.test(url)) shell.openExternal(url)
-    }
-  })
-
-  if (process.env['ELECTRON_RENDERER_URL']) win.loadURL(process.env['ELECTRON_RENDERER_URL'])
-  else win.loadFile(path.join(__dirname, '../renderer/index.html'))
+  setMainWindow(win)
+  secureAndLoad(win)
 }
 
 app.whenReady().then(async () => {
@@ -104,13 +88,17 @@ app.whenReady().then(async () => {
   registerAssetProtocol()
   registerIpc()
   await initNotes()
+  await initReminders()
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
 })
 
-app.on('before-quit', flushSettings)
+app.on('before-quit', () => {
+  flushSettings()
+  stopReminders()
+})
 // will-quit runs after windows close, so the renderer's final save has already landed
 app.on('will-quit', flushPendingSync)
 app.on('window-all-closed', () => {

@@ -101,3 +101,54 @@ describe('suggest', () => {
     expect(suggest('plain text', 5, ctx)).toBeNull()
   })
 })
+
+describe('+project tokens', () => {
+  const projects = [
+    { id: 'p1', name: 'Atlas', initiatives: [{ id: 'i1', name: 'Discovery' }, { id: 'i2', name: 'Launch prep' }] },
+    { id: 'p2', name: 'Atlas Mobile', initiatives: [] },
+    { id: 'p3', name: 'Billing revamp', initiatives: [] }
+  ]
+  const pctx = { today: new Date(2026, 11, 20), categories: [{ id: 'inbox', name: 'Inbox' }], projects }
+  it('links a todo to a project, or a project and initiative', () => {
+    expect(parseQuickAdd('Draft brief +atlas @fri', pctx)).toMatchObject({ title: 'Draft brief', projectId: 'p1', due: '2026-12-25' })
+    expect(parseQuickAdd('Book venue +atlas/launch-prep', pctx)).toMatchObject({ title: 'Book venue', projectId: 'p1', initiativeId: 'i2' })
+    expect(parseQuickAdd('Invoices +billing', pctx)).toMatchObject({ title: 'Invoices', projectId: 'p3' })
+    expect(parseQuickAdd('Ship +atlas-mobile', pctx).projectId).toBe('p2')
+  })
+  it('leaves unknown projects and initiatives in the title', () => {
+    const r = parseQuickAdd('Learn C++ basics +nope', pctx)
+    expect(r.title).toBe('Learn C++ basics +nope')
+    expect(r.projectId).toBeUndefined()
+    expect(parseQuickAdd('x +atlas/nothing', pctx).projectId).toBeUndefined()
+  })
+  it('suggests projects, then their initiatives', () => {
+    expect(suggest('+at', 3, pctx)!.items.map((i) => i.insert)).toEqual(['+atlas', '+atlas/discovery', '+atlas/launch-prep', '+atlas-mobile'])
+    expect(suggest('+atlas/l', 8, pctx)!.items.map((i) => i.label)).toEqual(['Atlas › Launch prep'])
+  })
+})
+
+describe('>contact tokens', () => {
+  const contacts = [
+    { id: 'c1', name: 'Jane Doe', role: 'PM' },
+    { id: 'c2', name: 'John Smith' },
+    { id: 'c3', name: 'Janet Lee' }
+  ]
+  const ctx = { today: new Date(2026, 11, 21), categories: [{ id: 'inbox', name: 'Inbox' }, { id: 'followup', name: 'Followup' }], contacts }
+  it('assigns a contact by full name, first or last name, or prefix', async () => {
+    const { parseQuickAdd, matchContact } = await import('../src/shared/quickParse')
+    expect(parseQuickAdd('send the deck >jane-doe @fri', ctx)).toMatchObject({ title: 'send the deck', contactId: 'c1', due: '2026-12-25' })
+    expect(matchContact('jane', contacts)).toBe('c1') // whole first name beats the prefix of "Janet"
+    expect(matchContact('smith', contacts)).toBe('c2')
+    expect(matchContact('jan', contacts)).toBe('c1')
+    expect(matchContact('janet', contacts)).toBe('c3')
+    expect(parseQuickAdd('ping >nobody', ctx).contactId).toBeUndefined()
+    expect(parseQuickAdd('a > b', ctx).tokens).toHaveLength(0)
+  })
+  it('suggests contacts', async () => {
+    const { suggest } = await import('../src/shared/quickParse')
+    const s = suggest('call >sm', 8, ctx)
+    expect(s?.items.map((i) => i.insert)).toEqual(['>john-smith'])
+    expect(suggest('call >', 6, ctx)?.items.map((i) => i.label)).toEqual(['Jane Doe', 'Janet Lee', 'John Smith'])
+    expect(suggest('call >ja', 8, ctx)?.items[0]).toMatchObject({ label: 'Jane Doe', hint: 'PM', kind: 'contact' })
+  })
+})

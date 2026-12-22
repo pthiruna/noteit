@@ -2,7 +2,7 @@ import { addDays, addMonths, addWeeks, endOfMonth, format, getDaysInMonth } from
 import { categoryPath, localDate, parseLocalDate, PRIORITY_LABELS } from './todos'
 import type { Category, Priority } from './types'
 
-export type TokenKind = 'date' | 'priority' | 'list'
+export type TokenKind = 'date' | 'priority' | 'list' | 'project' | 'contact'
 
 export interface QuickToken {
   start: number
@@ -16,12 +16,46 @@ export interface QuickParse {
   due?: string | null
   priority?: Priority
   categoryId?: string
+  /** +project or +project/initiative */
+  projectId?: string
+  initiativeId?: string
+  /** >contact */
+  contactId?: string
   tokens: QuickToken[]
+}
+
+/** What +project tokens can match: projects and the initiatives in their plans */
+export interface ProjectRef {
+  id: string
+  name: string
+  initiatives: { id: string; name: string }[]
 }
 
 export interface ParseContext {
   today: Date
   categories: Category[]
+  projects?: ProjectRef[]
+  contacts?: ContactRef[]
+}
+
+/** What >contact tokens can match */
+export interface ContactRef {
+  id: string
+  name: string
+  role?: string
+}
+
+/** ">jane-doe", ">jane", ">doe": exact full name first, then first/last name, then the shortest prefix */
+export function matchContact(query: string, contacts: ContactRef[] = []): string | undefined {
+  const q = norm(query)
+  if (!q) return undefined
+  const exact = contacts.find((c) => norm(c.name) === q)
+  if (exact) return exact.id
+  const byWord = contacts.filter((c) => norm(c.name).split('-').includes(q))
+  if (byWord.length === 1) return byWord[0].id
+  const prefix = contacts.filter((c) => norm(c.name).startsWith(q) || norm(c.name).split('-').some((w) => w.startsWith(q)))
+  prefix.sort((a, b) => a.name.length - b.name.length)
+  return (byWord[0] ?? prefix[0])?.id
 }
 
 const MONTHS: Record<string, number> = {}
@@ -170,16 +204,46 @@ export function matchCategory(query: string, categories: Category[]): string | u
   return hits[0]?.id
 }
 
-const TOKEN_RE = /(^|\s)([@!#])([^\s@!#]+)/g
+/** Match "+atlas" or "+atlas/launch" to a project (and initiative). Exact name first, then the shortest prefix match. */
+export function matchProject(query: string, projects: ProjectRef[] = []): { projectId: string; initiativeId?: string } | undefined {
+  const [pq, iq] = query.split('/').map(norm)
+  if (!pq) return undefined
+  const pick = <T extends { name: string }>(list: T[], q: string) =>
+    list.find((x) => norm(x.name) === q) ?? [...list].filter((x) => norm(x.name).startsWith(q)).sort((a, b) => a.name.length - b.name.length)[0]
+  const project = pick(projects, pq)
+  if (!project) return undefined
+  const initiative = iq ? pick(project.initiatives, iq) : undefined
+  if (iq && !initiative) return undefined
+  return { projectId: project.id, initiativeId: initiative?.id }
+}
+
+const TOKEN_RE = /(^|\s)([@!#+>])([^\s@!#>]+)/g
 const TRAILING_PUNCT = /[.,;:)]+$/
 
 export function parseQuickAdd(text: string, ctx: ParseContext): QuickParse {
   const result: QuickParse = { title: text, tokens: [] }
   for (const match of text.matchAll(TOKEN_RE)) {
-    const sigil = match[2] as '@' | '!' | '#'
+    const sigil = match[2] as '@' | '!' | '#' | '+' | '>'
     const word = match[3].replace(TRAILING_PUNCT, '')
     const start = match.index! + match[1].length
     const end = start + 1 + word.length
+    if (sigil === '>') {
+      const id = matchContact(word, ctx.contacts)
+      if (id) {
+        result.contactId = id
+        result.tokens.push({ start, end, kind: 'contact' })
+      }
+      continue
+    }
+    if (sigil === '+') {
+      const hit = matchProject(word, ctx.projects)
+      if (hit) {
+        result.projectId = hit.projectId
+        result.initiativeId = hit.initiativeId
+        result.tokens.push({ start, end, kind: 'project' })
+      }
+      continue
+    }
     if (sigil === '#') {
       const id = matchCategory(word, ctx.categories)
       if (id) {
@@ -233,7 +297,7 @@ function dateHint(due: string | null | undefined): string | undefined {
   return format(parseLocalDate(due), 'EEE, MMM d')
 }
 
-/** Suggestions for the token under the caret, if it starts with @, ! or #. */
+/** Suggestions for the token under the caret, if it starts with @, !, #, + or >. */
 export function suggest(text: string, caret: number, ctx: ParseContext): SuggestResult | null {
   let start = caret
   while (start > 0 && !/\s/.test(text[start - 1])) start--
@@ -241,7 +305,7 @@ export function suggest(text: string, caret: number, ctx: ParseContext): Suggest
   while (end < text.length && !/\s/.test(text[end])) end++
   const token = text.slice(start, end)
   const sigil = token[0]
-  if (!sigil || !'@!#'.includes(sigil)) return null
+  if (!sigil || !'@!#+>'.includes(sigil)) return null
   const partial = token.slice(1).toLowerCase()
   const items: Suggestion[] = []
 
@@ -254,6 +318,39 @@ export function suggest(text: string, caret: number, ctx: ParseContext): Suggest
       }
     }
     return { start, end, items: items.slice(0, 8) }
+  }
+
+  if (sigil === '>') {
+    const q = norm(partial)
+    const scored = (ctx.contacts ?? [])
+      .map((c) => {
+        const n = norm(c.name)
+        const rank = !q ? 2 : n.startsWith(q) ? 0 : n.split('-').some((w) => w.startsWith(q)) ? 1 : n.includes(q) ? 2 : -1
+        return { c, n, rank }
+      })
+      .filter((x) => x.rank >= 0)
+      .sort((a, b) => a.rank - b.rank || a.c.name.localeCompare(b.c.name))
+    for (const { c, n } of scored) items.push({ insert: `>${n}`, label: c.name, hint: c.role || 'contact', kind: 'contact' })
+    return { start, end, items: items.slice(0, 8) }
+  }
+
+  if (sigil === '+') {
+    const [pq = '', iq] = partial.split('/').map(norm)
+    for (const p of ctx.projects ?? []) {
+      const slug = norm(p.name)
+      if (iq === undefined) {
+        if (!pq || slug.includes(pq)) items.push({ insert: `+${slug}`, label: p.name, hint: 'project', kind: 'project' })
+        // Offer its initiatives too once the project name is clear
+        if (pq && slug.startsWith(pq)) {
+          for (const i of p.initiatives) items.push({ insert: `+${slug}/${norm(i.name)}`, label: `${p.name} › ${i.name}`, hint: 'initiative', kind: 'project' })
+        }
+      } else if (slug.startsWith(pq)) {
+        for (const i of p.initiatives) {
+          if (!iq || norm(i.name).includes(iq)) items.push({ insert: `+${slug}/${norm(i.name)}`, label: `${p.name} › ${i.name}`, hint: 'initiative', kind: 'project' })
+        }
+      }
+    }
+    return { start, end, items: items.slice(0, 9) }
   }
 
   if (sigil === '!') {

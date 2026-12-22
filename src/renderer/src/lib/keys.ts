@@ -39,7 +39,9 @@ const KEY_LABELS: Record<string, string> = {
   Escape: 'Esc',
   Space: 'Space',
   Comma: ',',
-  Period: '.'
+  Equal: '=',
+  Period: '.',
+  Backslash: '\\'
 }
 
 export function keyLabel(code: string): string {

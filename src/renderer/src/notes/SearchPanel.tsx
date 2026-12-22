@@ -31,7 +31,7 @@ export function SearchPanel() {
   const items: PickerItem[] = useMemo(() => {
     const out: PickerItem[] = []
     for (const hit of hits) {
-      const group = `${hit.title}${hit.totalMatches ? ` · ${hit.totalMatches} match${hit.totalMatches === 1 ? '' : 'es'}` : ''}`
+      const group = `${hit.id.replace(/\.md$/, '')}${hit.totalMatches ? ` · ${hit.totalMatches} match${hit.totalMatches === 1 ? '' : 'es'}` : ''}`
       if (hit.matches.length === 0 || hit.titleRanges.length > 0) {
         out.push({
           id: `${hit.id}\n1`,

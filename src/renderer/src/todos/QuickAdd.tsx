@@ -1,13 +1,15 @@
-import { Calendar, Flag, Folder, Plus } from 'lucide-react'
+import { Calendar, Flag, Folder, FolderKanban, Plus, UserRound } from 'lucide-react'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { applySuggestion, parseQuickAdd, suggest, type QuickToken, type Suggestion } from '@shared/quickParse'
-import { categoryPath, INBOX_ID, PRIORITY_LABELS } from '@shared/todos'
+import { categoryPath, FOLLOWUP_ID, INBOX_ID, PRIORITY_LABELS } from '@shared/todos'
 import type { Priority } from '@shared/types'
 import { Menu, Popover } from '../components/ui'
 import { dueInfo } from '../lib/dates'
 import { focusById } from '../lib/editorBridge'
 import { useTodos } from '../store/todos'
 import { categoryMenuItems, PriorityFlag, priorityMenuItems } from './common'
+import { useContactRefs, useProjectLabel, useProjectRefs } from '../directory/common'
+import { useDirectory } from '../store/directory'
 
 /** Text with recognised tokens wrapped in tinted spans (rendered behind the transparent input). */
 function Mirror({ text, tokens }: { text: string; tokens: QuickToken[] }) {
@@ -26,14 +28,27 @@ function Mirror({ text, tokens }: { text: string; tokens: QuickToken[] }) {
   return <>{parts}</>
 }
 
-export function QuickAdd({ placeholder }: { placeholder: string }) {
+export function QuickAdd({
+  placeholder,
+  projectId,
+  contactId,
+  inputId = 'todo-quickadd',
+  onAdded
+}: {
+  placeholder: string
+  projectId?: string
+  /** Adding from a contact: tasks are assigned to them (in Followup) */
+  contactId?: string
+  inputId?: string
+  onAdded?: () => void
+}) {
   const [text, setText] = useState('')
   const [caret, setCaret] = useState(0)
   const [active, setActive] = useState(0)
   const [dismissed, setDismissed] = useState(false)
   /** True once the user picks a suggestion with the arrow keys */
   const [navigated, setNavigated] = useState(false)
-  const [menu, setMenu] = useState<{ kind: 'priority' | 'category'; anchor: DOMRect } | null>(null)
+  const [menu, setMenu] = useState<{ kind: 'priority' | 'category' | 'project' | 'contact'; anchor: DOMRect } | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const mirrorRef = useRef<HTMLDivElement>(null)
   const draft = useTodos((s) => s.draft)
@@ -41,17 +56,37 @@ export function QuickAdd({ placeholder }: { placeholder: string }) {
   const categories = useTodos((s) => s.data.categories)
   const viewCat = view.startsWith('cat:') ? view.slice(4) : undefined
 
-  const ctx = useMemo(() => ({ today: new Date(), categories }), [categories, text === ''])
+  const projects = useProjectRefs()
+  const contacts = useContactRefs()
+  const ctx = useMemo(() => ({ today: new Date(), categories, projects, contacts }), [categories, projects, contacts, text === ''])
   const parsed = useMemo(() => parseQuickAdd(text, ctx), [text, ctx])
   const sugg = useMemo(() => (dismissed ? null : suggest(text, caret, ctx)), [text, caret, ctx, dismissed])
   // A token the parser already understands (e.g. "!4", "@fri") is finished: hide suggestions, Enter adds the task
-  const tokenComplete = !!sugg && parsed.tokens.some((t) => t.start === sugg.start && t.end <= sugg.end)
+  const tokenComplete =
+    !!sugg &&
+    parsed.tokens.some(
+      (t) =>
+        t.start === sugg.start &&
+        t.end <= sugg.end &&
+        // +project and >contact match by prefix; keep suggesting until it's typed out in full
+        ((t.kind !== 'project' && t.kind !== 'contact') || sugg.items[0]?.insert.toLowerCase() === text.slice(t.start, t.end).toLowerCase())
+    )
   const showSugg = !!sugg && sugg.items.length > 0 && (!tokenComplete || navigated)
 
   // What the task will get if added now: inline tokens win over the buttons
   const due = parsed.due !== undefined ? parsed.due ?? undefined : draft.due
   const priority = parsed.priority ?? draft.priority
-  const categoryId = parsed.categoryId ?? draft.categoryId ?? viewCat ?? INBOX_ID
+  // Contact: typed >token, else the fixed contact (contact page), else the Contact button's choice
+  const chosenContact = parsed.contactId ?? contactId ?? draft.contactId
+  const contactName = useDirectory((s) => (chosenContact ? s.contacts.find((c) => c.id === chosenContact)?.name : undefined))
+  // A task for someone goes in Followup unless a list is typed or chosen
+  // (from a smart view, Inbox or a contact's page; inside another list it stays in that list)
+  const toFollowup = !!chosenContact && categories.some((c) => c.id === FOLLOWUP_ID) && (!!contactId || !viewCat || viewCat === INBOX_ID)
+  const categoryId = parsed.categoryId ?? draft.categoryId ?? (toFollowup ? FOLLOWUP_ID : undefined) ?? viewCat ?? INBOX_ID
+  // Project: typed +token, else the fixed project (Summary), else the Project button's choice
+  const chosenProject = parsed.projectId ?? projectId ?? draft.projectId
+  const chosenInitiative = parsed.projectId ? parsed.initiativeId : projectId ? undefined : draft.initiativeId
+  const projectLabel = useProjectLabel(chosenProject, chosenInitiative)
 
   useLayoutEffect(() => {
     if (mirrorRef.current && inputRef.current) mirrorRef.current.scrollLeft = inputRef.current.scrollLeft
@@ -76,8 +111,19 @@ export function QuickAdd({ placeholder }: { placeholder: string }) {
 
   const submit = () => {
     if (!parsed.title) return
-    useTodos.getState().add({ title: parsed.title, due: parsed.due, priority: parsed.priority, categoryId: parsed.categoryId })
+    useTodos.getState().add({
+      title: parsed.title,
+      // From a project: don't pick up the Todos tab's current view (e.g. Today would add a due date)
+      due: projectId && parsed.due === undefined ? null : parsed.due,
+      priority: parsed.priority,
+      categoryId: parsed.categoryId ?? (chosenContact ? categoryId : projectId ? INBOX_ID : undefined),
+      contactId: chosenContact,
+      // A todo added from a project's summary belongs to that project unless +another is typed
+      projectId: chosenProject,
+      initiativeId: chosenInitiative
+    })
     change('', 0)
+    onAdded?.()
   }
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -106,7 +152,7 @@ export function QuickAdd({ placeholder }: { placeholder: string }) {
     } else if (e.key === 'Escape') {
       e.preventDefault()
       change('', 0)
-      focusById('todo-list')
+      if (!projectId) focusById('todo-list')
     }
   }
 
@@ -123,7 +169,7 @@ export function QuickAdd({ placeholder }: { placeholder: string }) {
           </div>
           <input
             ref={inputRef}
-            id="todo-quickadd"
+            id={inputId}
             value={text}
             placeholder={placeholder}
             spellCheck={false}
@@ -161,6 +207,28 @@ export function QuickAdd({ placeholder }: { placeholder: string }) {
             <span>{categoryPath(categories, categoryId)}</span>
           </button>
         )}
+        {!contactId && (
+          <button
+            id={`${inputId}-contact`}
+            className={`chip-btn contact-btn ${chosenContact ? 'set' : ''} ${fromText('contact') ? 'from-text' : ''}`}
+            title="Assign to a contact (or type >jane)"
+            onClick={(e) => setMenu({ kind: 'contact', anchor: e.currentTarget.getBoundingClientRect() })}
+          >
+            <UserRound size={13} />
+            {contactName && <span>{contactName}</span>}
+          </button>
+        )}
+        {!projectId && (
+          <button
+            id="qa-project"
+            className={`chip-btn project-btn ${chosenProject ? 'set' : ''} ${fromText('project') ? 'from-text' : ''}`}
+            title="Project (or type +atlas, +atlas/launch)"
+            onClick={(e) => setMenu({ kind: 'project', anchor: e.currentTarget.getBoundingClientRect() })}
+          >
+            <FolderKanban size={13} />
+            <span>{projectLabel?.label ?? 'Project'}</span>
+          </button>
+        )}
       </div>
 
       {hasTokens && (
@@ -174,6 +242,17 @@ export function QuickAdd({ placeholder }: { placeholder: string }) {
           {parsed.priority !== undefined && (
             <span className="qa-chip tok-priority">
               <Flag size={11} /> {PRIORITY_LABELS[parsed.priority]}
+            </span>
+          )}
+          {parsed.projectId && <ProjectChip projectId={parsed.projectId} initiativeId={parsed.initiativeId} />}
+          {parsed.contactId && contactName && (
+            <span className="qa-chip tok-contact">
+              <UserRound size={11} /> {contactName}
+            </span>
+          )}
+          {parsed.contactId && !parsed.categoryId && categoryId === FOLLOWUP_ID && (
+            <span className="qa-chip tok-list">
+              <Folder size={11} /> Followup
             </span>
           )}
           {parsed.categoryId && (
@@ -212,13 +291,43 @@ export function QuickAdd({ placeholder }: { placeholder: string }) {
 
       {menu && (
         <Popover anchor={menu.anchor} align="right" onClose={() => setMenu(null)}>
-          {menu.kind === 'priority' ? (
+          {menu.kind === 'contact' ? (
+            <Menu
+              items={[
+                { id: 'none', label: 'No one', checked: !chosenContact },
+                ...[...contacts]
+                  .sort((a, b) => a.name.localeCompare(b.name))
+                  .map((c, i) => ({ id: c.id, label: c.name, hint: c.role, icon: <UserRound size={13} />, checked: chosenContact === c.id, separatorBefore: i === 0 }))
+              ]}
+              onSelect={(id) => {
+                setDraft({ contactId: id === 'none' ? undefined : id })
+                setMenu(null)
+                focusById(inputId)
+              }}
+            />
+          ) : menu.kind === 'project' ? (
+            <Menu
+              items={[
+                { id: 'none', label: 'No project', checked: !chosenProject },
+                ...projects.flatMap((p, i) => [
+                  { id: `p:${p.id}`, label: p.name, icon: <FolderKanban size={13} />, checked: chosenProject === p.id && !chosenInitiative, separatorBefore: i === 0 },
+                  ...p.initiatives.map((ini) => ({ id: `i:${p.id}:${ini.id}`, label: ini.name, indent: 1, checked: chosenProject === p.id && chosenInitiative === ini.id }))
+                ])
+              ]}
+              onSelect={(id) => {
+                const [kind, pid, iid] = id.split(':')
+                setDraft(kind === 'none' ? { projectId: undefined, initiativeId: undefined } : { projectId: pid, initiativeId: kind === 'i' ? iid : undefined })
+                setMenu(null)
+                focusById(inputId)
+              }}
+            />
+          ) : menu.kind === 'priority' ? (
             <Menu
               items={priorityMenuItems(priority)}
               onSelect={(id) => {
                 setDraft({ priority: Number(id) as Priority })
                 setMenu(null)
-                focusById('todo-quickadd')
+                focusById(inputId)
               }}
             />
           ) : (
@@ -227,12 +336,22 @@ export function QuickAdd({ placeholder }: { placeholder: string }) {
               onSelect={(id) => {
                 setDraft({ categoryId: id })
                 setMenu(null)
-                focusById('todo-quickadd')
+                focusById(inputId)
               }}
             />
           )}
         </Popover>
       )}
     </div>
+  )
+}
+
+function ProjectChip({ projectId, initiativeId }: { projectId: string; initiativeId?: string }) {
+  const p = useProjectLabel(projectId, initiativeId)
+  if (!p) return null
+  return (
+    <span className="qa-chip tok-project">
+      <FolderKanban size={11} /> {p.label}
+    </span>
   )
 }

@@ -18,8 +18,20 @@ import { editorTheme, markdownHighlight } from './editorTheme'
 Vim.defineEx('write', 'w', () => useNotes.getState().save())
 Vim.defineEx('quit', 'q', () => {})
 Vim.defineEx('wq', 'wq', () => useNotes.getState().save())
-// Type jj quickly in insert mode to get back to normal mode
-Vim.map('jj', '<Esc>', 'insert')
+// Type jj quickly in insert mode to get back to normal mode (Settings → Notes can turn it off)
+let jjMapped = false
+function applyJjEscape(on: boolean) {
+  if (on === jjMapped) return
+  if (on) Vim.map('jj', '<Esc>', 'insert')
+  else {
+    try {
+      Vim.unmap('jj', 'insert')
+    } catch {
+      /* not mapped */
+    }
+  }
+  jjMapped = on
+}
 
 const vimCompartment = new Compartment()
 
@@ -171,6 +183,9 @@ export function Editor({ onScrollLine }: { onScrollLine?: (line: number) => void
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [docVersion])
+
+  const jjEscape = useApp((s) => s.settings?.jjEscape ?? true)
+  useEffect(() => applyJjEscape(jjEscape), [jjEscape])
 
   // Toggle vim without recreating the editor
   useEffect(() => {

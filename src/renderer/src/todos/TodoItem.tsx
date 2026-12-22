@@ -1,8 +1,10 @@
-import { Calendar, Check, StickyNote } from 'lucide-react'
+import { Calendar, Check, StickyNote, UserRound } from 'lucide-react'
 import { memo } from 'react'
 import { categoryPath } from '@shared/todos'
 import type { Category, Todo } from '@shared/types'
 import { dueInfo } from '../lib/dates'
+import { useProjectLabel } from '../directory/common'
+import { useDirectory } from '../store/directory'
 import { useTodos } from '../store/todos'
 import { PriorityFlag } from './common'
 
@@ -73,6 +75,8 @@ export const TodoItem = memo(function TodoItem({ todo, selected, cursor, fading,
         )}
       </div>
       <div className="todo-meta">
+        {todo.contactId && <ContactTag contactId={todo.contactId} />}
+        {todo.projectId && <ProjectTag projectId={todo.projectId} initiativeId={todo.initiativeId} />}
         {showCategory && <span className="cat-chip">{categoryPath(categories, todo.categoryId)}</span>}
         {todo.priority > 0 && (
           <span className={`prio-chip p${todo.priority}`}>
@@ -97,3 +101,41 @@ export const TodoItem = memo(function TodoItem({ todo, selected, cursor, fading,
     </div>
   )
 })
+
+/** Who the task is assigned to; click opens the contact */
+function ContactTag({ contactId }: { contactId: string }) {
+  const name = useDirectory((s) => s.contacts.find((c) => c.id === contactId)?.name)
+  if (!name) return null
+  return (
+    <button
+      className="contact-chip"
+      title={`Assigned to ${name} (click to open)`}
+      onMouseDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation()
+        useDirectory.getState().goTo('contacts', contactId)
+      }}
+    >
+      <UserRound size={10} /> {name}
+    </button>
+  )
+}
+
+/** Small chip with the todo's project (› initiative); click opens the project */
+function ProjectTag({ projectId, initiativeId }: { projectId: string; initiativeId?: string }) {
+  const p = useProjectLabel(projectId, initiativeId)
+  if (!p) return null
+  return (
+    <button
+      className={`project-chip ${p.color ? `c-${p.color}` : ''}`}
+      title={`Project: ${p.label} (click to open)`}
+      onMouseDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation()
+        useDirectory.getState().goTo('projects', projectId)
+      }}
+    >
+      {p.label}
+    </button>
+  )
+}

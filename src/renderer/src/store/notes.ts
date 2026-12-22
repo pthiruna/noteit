@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { findHeadingLine, resolveNote } from '@shared/links'
-import type { NoteMeta, NotesChange } from '@shared/types'
+import { baseName, buildTree, parentOf } from '@shared/noteTree'
+import type { FolderResult, NoteMeta, NotesChange } from '@shared/types'
 import { confirmAction, promptText, toast, useApp } from './app'
 
 export interface Jump {
@@ -11,6 +12,10 @@ export interface Jump {
 
 interface NotesState {
   notes: NoteMeta[]
+  /** Every notes folder, as relative paths */
+  folders: string[]
+  /** A folder row selected in the tree (null when a note is selected) */
+  selectedFolder: string | null
   currentId: string | null
   content: string
   savedContent: string
@@ -26,8 +31,18 @@ interface NotesState {
   open(id: string, opts?: { jump?: Jump; fromHistory?: boolean }): Promise<void>
   setContent(text: string): void
   save(): Promise<void>
-  create(): Promise<void>
+  /** New note in `folder` (default: the selected folder, or the open note's folder) */
+  create(folder?: string): Promise<void>
   rename(id?: string): Promise<void>
+  selectFolder(path: string | null): void
+  toggleFolder(path: string, collapsed?: boolean): void
+  createFolder(parent?: string): Promise<void>
+  renameFolder(path: string): Promise<void>
+  removeFolder(path: string): Promise<void>
+  moveNote(id: string, folder: string): Promise<void>
+  moveFolder(path: string, parent: string): Promise<void>
+  /** Folder new notes go into right now */
+  targetFolder(): string
   remove(id?: string): Promise<void>
   step(delta: 1 | -1): void
   back(): void
@@ -44,6 +59,8 @@ const AUTOSAVE_MS = 500
 
 export const useNotes = create<NotesState>((set, get) => ({
   notes: [],
+  folders: [],
+  selectedFolder: null,
   currentId: null,
   content: '',
   savedContent: '',
@@ -55,7 +72,8 @@ export const useNotes = create<NotesState>((set, get) => ({
   cursor: { line: 1, col: 1 },
 
   refresh: async () => {
-    set({ notes: await window.api.listNotes() })
+    const [notes, folders] = await Promise.all([window.api.listNotes(), window.api.listFolders()])
+    set({ notes, folders })
   },
 
   open: async (id, opts = {}) => {
@@ -81,6 +99,7 @@ export const useNotes = create<NotesState>((set, get) => ({
       historyIndex = history.length - 1
     }
     set({
+      selectedFolder: null,
       currentId: id,
       content,
       savedContent: content,
@@ -114,13 +133,120 @@ export const useNotes = create<NotesState>((set, get) => ({
     }
   },
 
-  create: async () => {
-    const title = await promptText({ title: 'New note', placeholder: 'Note name', confirmLabel: 'Create' })
+  create: async (folder) => {
+    const where = folder ?? get().targetFolder()
+    const title = await promptText({
+      title: where ? `New note in ${where}` : 'New note',
+      placeholder: 'Note name',
+      confirmLabel: 'Create'
+    })
     if (!title?.trim()) return
-    const meta = await window.api.createNote(title.trim())
+    const meta = await window.api.createNote(title.trim(), undefined, where)
     await get().refresh()
     await get().open(meta.id)
     requestAnimationFrame(() => document.dispatchEvent(new CustomEvent('noteit:focus-editor', { detail: { insertAtEnd: true } })))
+  },
+
+  targetFolder: () => {
+    const { selectedFolder, currentId } = get()
+    if (selectedFolder !== null) return selectedFolder
+    return currentId ? parentOf(currentId) : ''
+  },
+
+  selectFolder: (path) => set({ selectedFolder: path }),
+
+  toggleFolder: (path, collapsed) => {
+    const app = useApp.getState()
+    const cur = new Set(app.settings?.noteFoldersCollapsed ?? [])
+    const close = collapsed ?? !cur.has(path)
+    if (close) cur.add(path)
+    else cur.delete(path)
+    app.updateSettings({ noteFoldersCollapsed: [...cur] })
+  },
+
+  createFolder: async (parent) => {
+    const where = parent ?? get().targetFolder()
+    const name = await promptText({ title: where ? `New folder in ${where}` : 'New folder', placeholder: 'Folder name', confirmLabel: 'Create' })
+    if (!name?.trim()) return
+    try {
+      const rel = await window.api.createFolder(where ? `${where}/${name.trim()}` : name.trim())
+      if (where) get().toggleFolder(where, false)
+      await get().refresh()
+      set({ selectedFolder: rel })
+    } catch (err) {
+      toast(`Could not create the folder: ${(err as Error).message}`)
+    }
+  },
+
+  renameFolder: async (path) => {
+    const name = await promptText({ title: 'Rename folder', placeholder: 'Folder name', initial: baseName(path), confirmLabel: 'Rename' })
+    if (!name?.trim() || name.trim() === baseName(path)) return
+    await get().save()
+    try {
+      applyFolderResult(await window.api.renameFolder(path, name.trim()), path)
+    } catch (err) {
+      toast(`Could not rename the folder: ${(err as Error).message}`)
+    }
+  },
+
+  removeFolder: async (path) => {
+    const count = get().notes.filter((n) => n.folder === path || n.folder.startsWith(`${path}/`)).length
+    const ok = await confirmAction({
+      title: `Delete folder “${baseName(path)}”?`,
+      message: count ? `It holds ${count} note${count === 1 ? '' : 's'}. The folder and everything in it will be moved to the Trash.` : 'The empty folder will be moved to the Trash.',
+      confirmLabel: 'Delete',
+      danger: true
+    })
+    if (!ok) return
+    await get().save()
+    try {
+      await window.api.trashFolder(path)
+    } catch (err) {
+      toast(`Could not delete the folder: ${(err as Error).message}`)
+      return
+    }
+    const inside = (id: string | null) => !!id && id.startsWith(`${path}/`)
+    if (inside(get().currentId)) set({ currentId: null, content: '', savedContent: '' })
+    set((s) => ({ selectedFolder: null, history: s.history.filter((h) => !inside(h)), historyIndex: -1 }))
+    await get().refresh()
+    toast(`Moved “${baseName(path)}” to the Trash`)
+  },
+
+  moveNote: async (id, folder) => {
+    if (parentOf(id) === folder) return
+    if (id === get().currentId) await get().save()
+    try {
+      const { meta, updatedIds } = await window.api.moveNote(id, folder)
+      set((s) => ({
+        currentId: s.currentId === id ? meta.id : s.currentId,
+        history: s.history.map((h) => (h === id ? meta.id : h))
+      }))
+      if (get().currentId === meta.id) useApp.getState().updateSettings({ lastNoteId: meta.id })
+      if (folder) get().toggleFolder(folder, false)
+      await get().refresh()
+      await reloadIfChanged(updatedIds)
+      toast(`Moved “${meta.title}” to ${folder || 'Notes'}`, {
+        label: 'Undo',
+        run: () => void get().moveNote(meta.id, parentOf(id))
+      })
+    } catch (err) {
+      toast(`Could not move the note: ${(err as Error).message}`)
+    }
+  },
+
+  moveFolder: async (path, parent) => {
+    await get().save()
+    try {
+      const res = await window.api.moveFolder(path, parent)
+      applyFolderResult(res, path)
+      if (parent) get().toggleFolder(parent, false)
+      toast(`Moved “${baseName(path)}” to ${parent || 'Notes'}`, {
+        label: 'Undo',
+        run: () => void get().moveFolder(res.folder, parentOf(path))
+      })
+    } catch (err) {
+      toast(`Could not move the folder: ${(err as Error).message}`)
+    }
   },
 
   rename: async (id = get().currentId ?? undefined) => {
@@ -188,10 +314,10 @@ export const useNotes = create<NotesState>((set, get) => ({
   },
 
   step: (delta) => {
-    const { notes, currentId } = get()
-    if (notes.length === 0) return
-    const i = notes.findIndex((n) => n.id === currentId)
-    const next = notes[Math.max(0, Math.min(notes.length - 1, i + delta))]
+    const order = visibleNotes()
+    if (order.length === 0) return
+    const i = order.findIndex((n) => n.id === get().currentId)
+    const next = order[Math.max(0, Math.min(order.length - 1, i + delta))]
     if (next) get().open(next.id)
   },
 
@@ -211,6 +337,7 @@ export const useNotes = create<NotesState>((set, get) => ({
 
   handleExternal: async (change) => {
     await get().refresh()
+    if (change.type === 'folders') return
     const s = get()
     if (change.id !== s.currentId) return
     if (change.type === 'removed') {
@@ -231,7 +358,7 @@ export const useNotes = create<NotesState>((set, get) => ({
 
   openLink: async (target, heading) => {
     if (!target) return
-    let note = resolveNote(target, get().notes)
+    let note = resolveNote(target, get().notes, get().currentId ? parentOf(get().currentId!) : '')
     if (!note) {
       const meta = await window.api.createNote(target)
       await get().refresh()
@@ -267,4 +394,39 @@ export const isDirty = () => {
 export function flushNotesSync(): void {
   const s = useNotes.getState()
   if (s.currentId && s.content !== s.savedContent) window.api.writeNoteSync(s.currentId, s.content)
+}
+
+/** Notes in the order the tree shows them (collapsed folders skipped) */
+export function visibleNotes(): NoteMeta[] {
+  const { notes, folders } = useNotes.getState()
+  const collapsed = useApp.getState().settings?.noteFoldersCollapsed ?? []
+  return buildTree(notes, folders, collapsed).flatMap((r) => (r.kind === 'note' ? [r.note] : []))
+}
+
+/** Reload the open note if a rename/move rewrote links inside it */
+async function reloadIfChanged(updatedIds: string[]): Promise<void> {
+  const s = useNotes.getState()
+  if (!s.currentId || !updatedIds.includes(s.currentId)) return
+  const content = await window.api.readNote(s.currentId)
+  if (content !== s.content) useNotes.setState({ content, savedContent: content, docVersion: s.docVersion + 1 })
+}
+
+/** After a folder was renamed or moved: follow the open note, history and selection to their new paths */
+function applyFolderResult(res: FolderResult, oldPath: string): void {
+  const map = new Map(res.moved)
+  const s = useNotes.getState()
+  const cur = s.currentId && map.get(s.currentId)
+  useNotes.setState({
+    currentId: cur || s.currentId,
+    history: s.history.map((h) => map.get(h) ?? h),
+    selectedFolder: s.selectedFolder === oldPath ? res.folder : s.selectedFolder
+  })
+  if (cur) useApp.getState().updateSettings({ lastNoteId: cur })
+  // Collapsed state follows the folder
+  const app = useApp.getState()
+  const collapsed = (app.settings?.noteFoldersCollapsed ?? []).map((f) =>
+    f === oldPath || f.startsWith(`${oldPath}/`) ? res.folder + f.slice(oldPath.length) : f
+  )
+  app.updateSettings({ noteFoldersCollapsed: collapsed })
+  void s.refresh().then(() => reloadIfChanged(res.updatedIds))
 }

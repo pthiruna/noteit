@@ -1,7 +1,7 @@
 {
   "name": "noteit",
   "productName": "noteit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Todos and markdown notes with vim keybindings",
   "license": "MIT",
   "private": true,
@@ -44,6 +44,7 @@
     "lucide-react": "^1.94.0",
     "markdown-it": "^15.1.1",
     "markdown-it-task-lists": "^2.1.1",
+    "mermaid": "^13.0.0",
     "react": "^19.3.1",
     "react-day-picker": "^10.0.3",
     "react-dom": "^19.3.1",

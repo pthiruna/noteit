@@ -28,13 +28,26 @@ export function parseWikiLink(inner: string): WikiLink {
 
 const norm = (s: string) => s.trim().toLowerCase().replace(/\.md$/, '')
 
-/** Find the note a link points at: exact title first, then case-insensitive title or file name. */
-export function resolveNote<T extends { id: string; title: string }>(target: string, notes: T[]): T | undefined {
-  const exact = notes.find((n) => n.title === target)
-  if (exact) return exact
+/**
+ * Find the note a link points at: a path ("Work/Plan") or a title ("Plan"). Titles are matched exactly first,
+ * then regardless of case. When several notes share a title, the one in `fromFolder` (or nearest to it) wins.
+ */
+export function resolveNote<T extends { id: string; title: string; folder?: string }>(target: string, notes: T[], fromFolder = ''): T | undefined {
   const t = norm(target)
   if (!t) return undefined
-  return notes.find((n) => norm(n.title) === t || norm(n.id) === t)
+  if (t.includes('/')) return notes.find((n) => norm(n.id) === t)
+  const exact = notes.filter((n) => n.title === target.trim())
+  const candidates = exact.length ? exact : notes.filter((n) => norm(n.title) === t)
+  if (candidates.length <= 1) return candidates[0]
+  // Prefer the same folder, then the deepest shared parent folder
+  const score = (n: T) => {
+    const a = (n.folder ?? '').split('/')
+    const b = fromFolder.split('/')
+    let i = 0
+    while (i < a.length && i < b.length && a[i] === b[i]) i++
+    return (n.folder ?? '') === fromFolder ? 1000 : i
+  }
+  return [...candidates].sort((x, y) => score(y) - score(x))[0]
 }
 
 /** Rewrite links to `oldTitle` so they point at `newTitle`, keeping any heading and alias. */
@@ -68,4 +81,21 @@ export function linkAt(text: string, pos: number): (WikiLink & { from: number; t
     if (from > pos) break
   }
   return undefined
+}
+
+/** Notes that link to `id` (by title, path or heading link), excluding the note itself; sorted by title */
+export function backlinks<T extends { id: string; title: string; folder?: string; content: string }>(id: string, docs: T[]): T[] {
+  const out: T[] = []
+  for (const d of docs) {
+    if (d.id === id || !d.content.includes('[[')) continue
+    const folder = d.folder ?? (d.id.includes('/') ? d.id.slice(0, d.id.lastIndexOf('/')) : '')
+    WIKI_LINK_RE.lastIndex = 0
+    for (let m; (m = WIKI_LINK_RE.exec(d.content)); ) {
+      if (resolveNote(parseWikiLink(m[1]).target, docs, folder)?.id === id) {
+        out.push(d)
+        break
+      }
+    }
+  }
+  return out.sort((a, b) => a.title.localeCompare(b.title))
 }

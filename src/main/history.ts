@@ -8,11 +8,29 @@ import { resolveInside } from './safe-path'
 
 const THROTTLE_MS = 5 * 60_000
 
-/** Folder holding the snapshots of one note, e.g. .history/Ideas */
+/**
+ * Folder holding the snapshots of one note: .history/<note id>/ (e.g. .history/Work/Plan.md/).
+ * Keeping ".md" in the folder name means a note "Work.md" and a folder "Work" never share a history folder.
+ */
 function dirFor(id: string): string {
-  // resolveInside validates the id (a plain *.md file name)
-  const stem = path.basename(resolveInside(historyDir(), id), '.md')
-  return path.join(historyDir(), stem)
+  // resolveInside validates the id (a relative *.md path)
+  return resolveInside(historyDir(), id)
+}
+
+/** Earlier versions kept history in .history/<stem>/ for top-level notes: move it once */
+function migrateLegacy(id: string): void {
+  if (id.includes('/')) return
+  const legacy = path.join(historyDir(), id.replace(/\.md$/, ''))
+  const dir = dirFor(id)
+  try {
+    if (!fs.existsSync(dir) && fs.existsSync(legacy) && fs.statSync(legacy).isDirectory()) {
+      const files = fs.readdirSync(legacy)
+      // Only a folder of snapshots (no sub-folders, which would belong to a notes folder of the same name)
+      if (files.every((f) => STAMP_RE.test(f.replace(/\.md$/, '')))) fs.renameSync(legacy, dir)
+    }
+  } catch {
+    /* best effort */
+  }
 }
 
 async function stamps(dir: string): Promise<string[]> {
@@ -32,6 +50,7 @@ const latest = new Map<string, { time: number; content: string }>()
 async function latestFor(id: string): Promise<{ time: number; content: string } | null> {
   const cached = latest.get(id)
   if (cached) return cached
+  migrateLegacy(id)
   const dir = dirFor(id)
   const list = await stamps(dir)
   const last = list[list.length - 1]
@@ -86,6 +105,7 @@ async function takeSnapshot(id: string, content: string, opts: { force?: boolean
       return false
     }
     pending.delete(id)
+    migrateLegacy(id)
     const dir = dirFor(id)
     await fsp.mkdir(dir, { recursive: true })
     let d = new Date(now)
@@ -108,6 +128,7 @@ async function prune(dir: string, now: number): Promise<void> {
 }
 
 export async function listVersions(id: string): Promise<NoteVersion[]> {
+  migrateLegacy(id)
   const dir = dirFor(id)
   const list = await stamps(dir)
   const out = await Promise.all(
@@ -132,8 +153,10 @@ export async function renameHistory(fromId: string, toId: string): Promise<void>
   const p = pending.get(fromId)
   pending.delete(fromId)
   if (p !== undefined) pending.set(toId, p)
+  migrateLegacy(fromId)
   if (!fs.existsSync(from) || from === to) return
   try {
+    await fsp.mkdir(path.dirname(to), { recursive: true })
     if (fs.existsSync(to)) {
       // Merge into an existing folder (e.g. a case-only rename on a case-sensitive disk)
       for (const f of await fsp.readdir(from)) await fsp.rename(path.join(from, f), path.join(to, f))
@@ -141,5 +164,21 @@ export async function renameHistory(fromId: string, toId: string): Promise<void>
     } else await fsp.rename(from, to)
   } catch (err) {
     console.error('rename history failed', err)
+  }
+}
+
+/** A notes folder was renamed or moved: move its notes' histories along with it. */
+export async function renameHistoryFolder(fromRel: string, toRel: string): Promise<void> {
+  for (const map of [latest, pending] as Map<string, unknown>[]) {
+    for (const key of [...map.keys()]) if (key.startsWith(`${fromRel}/`)) map.delete(key)
+  }
+  const from = path.join(historyDir(), fromRel)
+  const to = path.join(historyDir(), toRel)
+  if (!fs.existsSync(from) || from === to) return
+  try {
+    await fsp.mkdir(path.dirname(to), { recursive: true })
+    await fsp.rename(from, to)
+  } catch (err) {
+    console.error('rename history folder failed', err)
   }
 }

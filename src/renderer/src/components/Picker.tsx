@@ -16,7 +16,8 @@ interface Props {
   query: string
   onQuery: (q: string) => void
   items: PickerItem[]
-  onSelect: (item: PickerItem) => void
+  /** `meta` is true when chosen with ⌘↩ or ⌘-click */
+  onSelect: (item: PickerItem, mods?: { meta: boolean }) => void
   onClose: () => void
   emptyText?: string
   footer?: ReactNode
@@ -28,7 +29,9 @@ export function Picker({ placeholder, query, onQuery, items, onSelect, onClose, 
   const [active, setActive] = useState(0)
   const listRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => setActive(0), [items])
+  // Back to the top when the search changes (not when items merely update, e.g. a toggled check mark)
+  useEffect(() => setActive(0), [query])
+  useEffect(() => setActive((a) => Math.min(a, Math.max(0, items.length - 1))), [items.length])
   useEffect(() => {
     listRef.current?.querySelector<HTMLElement>(`[data-index="${active}"]`)?.scrollIntoView({ block: 'nearest' })
   }, [active])
@@ -49,7 +52,7 @@ export function Picker({ placeholder, query, onQuery, items, onSelect, onClose, 
             const ctrl = e.ctrlKey && !e.metaKey
             if (e.key === 'ArrowDown' || (ctrl && (e.key === 'n' || e.key === 'j'))) move(1)
             else if (e.key === 'ArrowUp' || (ctrl && (e.key === 'p' || e.key === 'k'))) move(-1)
-            else if (e.key === 'Enter') items[active] && onSelect(items[active])
+            else if (e.key === 'Enter') items[active] && onSelect(items[active], { meta: e.metaKey })
             else if (e.key === 'Escape') onClose()
             else return
             e.preventDefault()
@@ -66,7 +69,7 @@ export function Picker({ placeholder, query, onQuery, items, onSelect, onClose, 
               data-index={i}
               className={`picker-item ${i === active ? 'active' : ''}`}
               onMouseMove={() => i !== active && setActive(i)}
-              onClick={() => onSelect(item)}
+              onClick={(e) => onSelect(item, { meta: e.metaKey })}
             >
               {item.icon && <span className="picker-icon">{item.icon}</span>}
               <div className="picker-text">

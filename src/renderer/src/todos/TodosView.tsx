@@ -1,11 +1,12 @@
 import { ArrowDownNarrowWide, ArrowUpNarrowWide, Calendar, CheckCircle2, Eye, EyeOff, Flag, Folder, FolderInput, Inbox, Search, Trash2, X } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { categoryPath, DEFAULT_SORT, filterTodos, INBOX_ID, SORT_LABELS, sortTodos, type ViewKey } from '@shared/todos'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { categoryPath, DEFAULT_SORT, filterTodos, INBOX_ID, NATURAL_DIR, SORT_KEYS, SORT_LABELS, sortGroup, sortTodos, type SortNames, type ViewKey } from '@shared/todos'
 import type { Priority, SortKey, SortSpec } from '@shared/types'
 import { Kbd, Menu, Popover } from '../components/ui'
 import { today } from '../lib/dates'
 import { focusById } from '../lib/editorBridge'
 import { useApp } from '../store/app'
+import { useDirectory } from '../store/directory'
 import { useTodos } from '../store/todos'
 import { CategorySidebar, SMART_META } from './CategorySidebar'
 import { priorityMenuItems } from './common'
@@ -14,11 +15,9 @@ import { QuickAdd } from './QuickAdd'
 import { TodoDetail } from './TodoDetail'
 import { TodoItem } from './TodoItem'
 
-const SORT_KEYS: SortKey[] = ['created', 'due', 'priority', 'title']
-
-function defaultSortFor(view: ViewKey): SortSpec {
+function defaultSortFor(view: ViewKey, fallback: SortSpec = DEFAULT_SORT): SortSpec {
   if (view === 'today' || view === 'upcoming' || view === 'overdue') return { key: 'due', dir: 'asc' }
-  return DEFAULT_SORT
+  return fallback
 }
 
 export function TodosView() {
@@ -36,14 +35,23 @@ export function TodosView() {
   const [fading, setFading] = useState<Set<string>>(new Set())
   const listRef = useRef<HTMLDivElement>(null)
 
-  const sort = settings.todoSort[view] ?? defaultSortFor(view)
+  const sort = settings.todoSort[view] ?? defaultSortFor(view, settings.defaultTodoSort)
   const showCompleted = settings.showCompleted
   const day = today()
 
-  const visible = useMemo(
-    () => sortTodos(filterTodos(data, view, { today: day, showCompleted, text: filter }), sort),
-    [data, view, day, showCompleted, filter, sort]
-  )
+  const projects = useDirectory((s) => s.projects)
+  const contacts = useDirectory((s) => s.contacts)
+  // Names for sorting/grouping by list, project and person
+  const names: SortNames = useMemo(() => {
+    const p = new Map(projects.map((x) => [x.id, x.name]))
+    const c = new Map(contacts.map((x) => [x.id, x.name]))
+    return {
+      list: (id) => categoryPath(data.categories, id),
+      project: (id) => p.get(id),
+      contact: (id) => c.get(id)
+    }
+  }, [projects, contacts, data.categories])
+  const visible = useMemo(() => sortTodos(filterTodos(data, view, { today: day, showCompleted, text: filter }), sort, names), [data, view, day, showCompleted, filter, sort, names])
   const visibleIds = useMemo(() => visible.map((t) => t.id), [visible])
   const selection = useMemo(() => new Set(marked.length ? marked : selectedId ? [selectedId] : []), [marked, selectedId])
 
@@ -56,7 +64,10 @@ export function TodosView() {
   useEffect(() => {
     const s = useTodos.getState()
     if (!visibleIds.includes(selectedId ?? '')) useTodos.setState({ selectedId: visibleIds[0] ?? null })
-    if (s.marked.some((id) => !visibleIds.includes(id))) useTodos.setState({ marked: s.marked.filter((id) => visibleIds.includes(id)) })
+    if (s.marked.some((id) => !visibleIds.includes(id)))
+      useTodos.setState({
+        marked: s.marked.filter((id) => visibleIds.includes(id))
+      })
   }, [visibleIds, selectedId])
 
   useEffect(() => {
@@ -73,7 +84,10 @@ export function TodosView() {
       const reopen = todos.every((t) => t.completedAt)
       const changing = todos.filter((t) => !!t.completedAt === reopen).map((t) => t.id)
       const hides = reopen ? view === 'completed' : !showCompleted && view !== 'completed'
-      const apply = () => useTodos.getState().updateMany(changing, { completedAt: reopen ? undefined : Date.now() })
+      const apply = () =>
+        useTodos.getState().updateMany(changing, {
+          completedAt: reopen ? undefined : Date.now()
+        })
       if (!hides) {
         apply()
         return
@@ -134,7 +148,12 @@ export function TodosView() {
     const el = document.querySelector(`#todo-${ids[0]} .due-chip`) ?? document.getElementById(`todo-${ids[0]}`)
     if (!el) return
     const r = el.getBoundingClientRect()
-    useTodos.setState({ datePicker: { target: ids, anchor: el.classList.contains('due-chip') ? r : new DOMRect(r.right - 280, r.top, 0, r.height) } })
+    useTodos.setState({
+      datePicker: {
+        target: ids,
+        anchor: el.classList.contains('due-chip') ? r : new DOMRect(r.right - 280, r.top, 0, r.height)
+      }
+    })
   }
   const openMove = (ids: string[]) => {
     useTodos.setState({ moveTodoIds: ids, moveFolderId: null })
@@ -142,7 +161,12 @@ export function TodosView() {
   }
   const deleteTargets = async (ids: string[]) => {
     const i = visible.findIndex((t) => ids.includes(t.id))
-    const neighbour = visible.slice(i).find((t) => !ids.includes(t.id)) ?? visible.slice(0, i).reverse().find((t) => !ids.includes(t.id))
+    const neighbour =
+      visible.slice(i).find((t) => !ids.includes(t.id)) ??
+      visible
+        .slice(0, i)
+        .reverse()
+        .find((t) => !ids.includes(t.id))
     const before = useTodos.getState().data.todos.length
     await useTodos.getState().removeMany(ids)
     if (useTodos.getState().data.todos.length < before) useTodos.setState({ selectedId: neighbour?.id ?? null })
@@ -215,7 +239,11 @@ export function TodosView() {
         break
       case 's': {
         const next = SORT_KEYS[(SORT_KEYS.indexOf(sort.key) + 1) % SORT_KEYS.length]
-        setSort({ key: next, dir: next === 'due' || next === 'title' ? 'asc' : 'desc' })
+        setSort({
+          key: next,
+          dir: NATURAL_DIR[next],
+          then: sort.then === next ? undefined : sort.then
+        })
         break
       }
       case 'S':
@@ -299,19 +327,16 @@ export function TodosView() {
           </div>
           <button className="toolbar-btn" title="Sort (s / ⇧S)" onClick={(e) => setSortMenu(e.currentTarget.getBoundingClientRect())}>
             <DirIcon size={14} /> {SORT_LABELS[sort.key]}
+            {sort.then && sort.then !== sort.key && <span className="sort-then">then {SORT_LABELS[sort.then]}</span>}
           </button>
           {view !== 'completed' && (
-            <button
-              className={`toolbar-btn ${showCompleted ? 'on' : ''}`}
-              title="Show completed (⇧H)"
-              onClick={() => useApp.getState().updateSettings({ showCompleted: !showCompleted })}
-            >
+            <button className={`toolbar-btn ${showCompleted ? 'on' : ''}`} title="Show completed (⇧H)" onClick={() => useApp.getState().updateSettings({ showCompleted: !showCompleted })}>
               {showCompleted ? <Eye size={14} /> : <EyeOff size={14} />} Done
             </button>
           )}
         </div>
 
-        {view !== 'completed' && <QuickAdd placeholder={`Add a task to ${viewTitle}…  try @fri !3 #list`} />}
+        {view !== 'completed' && <QuickAdd placeholder={`Add a task to ${viewTitle}…  try @fri !3 #list +project >contact`} />}
 
         {multi && (
           <div className="selection-bar">
@@ -355,20 +380,31 @@ export function TodosView() {
                 </p>
               </div>
             ) : (
-              visible.map((t) => (
-                <TodoItem
-                  key={t.id}
-                  todo={t}
-                  selected={selection.has(t.id)}
-                  cursor={t.id === selectedId}
-                  fading={fading.has(t.id)}
-                  showCategory={viewCat !== t.categoryId}
-                  categories={data.categories}
-                  onComplete={completeOne}
-                  onPointer={onPointer}
-                  onDragIds={onDragIds}
-                />
-              ))
+              visible.map((t, i) => {
+                const group = sortGroup(t, sort.key, names)
+                const heading = group !== null && (i === 0 || sortGroup(visible[i - 1], sort.key, names) !== group)
+                const count = heading ? visible.slice(i).findIndex((x, j) => j > 0 && sortGroup(x, sort.key, names) !== group) : 0
+                return (
+                  <Fragment key={t.id}>
+                    {heading && (
+                      <div className="todo-group-head" aria-hidden>
+                        {group} <span className="count">{count === -1 ? visible.length - i : count}</span>
+                      </div>
+                    )}
+                    <TodoItem
+                      todo={t}
+                      selected={selection.has(t.id)}
+                      cursor={t.id === selectedId}
+                      fading={fading.has(t.id)}
+                      showCategory={viewCat !== t.categoryId}
+                      categories={data.categories}
+                      onComplete={completeOne}
+                      onPointer={onPointer}
+                      onDragIds={onDragIds}
+                    />
+                  </Fragment>
+                )
+              })
             )}
           </div>
           {detailTodo && <TodoDetail key={detailTodo.id} todo={detailTodo} />}
@@ -380,12 +416,45 @@ export function TodosView() {
           <Menu
             items={[
               ...SORT_KEYS.map((k) => ({ id: k, label: SORT_LABELS[k], checked: sort.key === k })),
-              { id: 'asc', label: 'Ascending', icon: <ArrowUpNarrowWide size={14} />, checked: sort.dir === 'asc', separatorBefore: true },
-              { id: 'desc', label: 'Descending', icon: <ArrowDownNarrowWide size={14} />, checked: sort.dir === 'desc' }
+              {
+                id: 'asc',
+                label: 'Ascending',
+                icon: <ArrowUpNarrowWide size={14} />,
+                checked: sort.dir === 'asc',
+                separatorBefore: true
+              },
+              {
+                id: 'desc',
+                label: 'Descending',
+                icon: <ArrowDownNarrowWide size={14} />,
+                checked: sort.dir === 'desc'
+              },
+              {
+                id: 'then:',
+                label: 'Then by: nothing',
+                checked: !sort.then || sort.then === sort.key,
+                separatorBefore: true
+              },
+              ...SORT_KEYS.filter((k) => k !== sort.key).map((k) => ({
+                id: `then:${k}`,
+                label: `Then by ${SORT_LABELS[k].toLowerCase()}`,
+                checked: sort.then === k,
+                indent: 1
+              }))
             ]}
             onSelect={(id) => {
               if (id === 'asc' || id === 'desc') setSort({ ...sort, dir: id })
-              else setSort({ ...sort, key: id as SortKey })
+              else if (id.startsWith('then:'))
+                setSort({
+                  ...sort,
+                  then: (id.slice(5) as SortKey) || undefined
+                })
+              else if (id !== sort.key)
+                setSort({
+                  key: id as SortKey,
+                  dir: NATURAL_DIR[id as SortKey],
+                  then: sort.then === id ? undefined : sort.then
+                })
               setSortMenu(null)
               focusById('todo-list')
             }}
@@ -398,7 +467,9 @@ export function TodosView() {
           <Menu
             items={priorityMenuItems(-1 as Priority)}
             onSelect={(id) => {
-              useTodos.getState().updateMany(useTodos.getState().targets(), { priority: Number(id) as Priority })
+              useTodos.getState().updateMany(useTodos.getState().targets(), {
+                priority: Number(id) as Priority
+              })
               setPrioMenu(null)
               focusById('todo-list')
             }}

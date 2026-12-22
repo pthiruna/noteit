@@ -125,7 +125,7 @@ mark {
 .tabs {
   position: relative;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(var(--tab-count, 7), 1fr);
   padding: 3px;
   background: var(--hover);
   border: 1px solid var(--border);
@@ -139,7 +139,7 @@ mark {
   justify-content: center;
   gap: 6px;
   height: 26px;
-  padding: 0 14px;
+  padding: 0 12px;
   border-radius: 6px;
   font-weight: 550;
   color: var(--text-muted);
@@ -159,14 +159,25 @@ mark {
   top: 3px;
   bottom: 3px;
   left: 3px;
-  width: calc(50% - 3px);
+  width: calc((100% - 6px) / var(--tab-count, 7));
   border-radius: 6px;
   background: var(--bg-elev);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 0 0 1px var(--border);
   transition: transform 0.28s var(--ease);
 }
-.tab-indicator[data-tab='notes'] {
-  transform: translateX(100%);
+/* Narrow windows: drop the ⌘n hints, then the labels */
+@media (max-width: 1480px) {
+  .tabs button kbd {
+    display: none;
+  }
+  .tabs button {
+    padding: 0 10px;
+  }
+}
+@media (max-width: 1120px) {
+  .tabs .tab-label {
+    display: none;
+  }
 }
 
 .views {
@@ -707,4 +718,47 @@ mark {
   padding: 20px 16px;
   color: var(--text-faint);
   line-height: 1.5;
+}
+
+/* Hide / show the left sidebar */
+.view > .sidebar {
+  transition: width 0.2s var(--ease), border-color 0.2s;
+  overflow: hidden;
+}
+.sidebar-hidden .view > .sidebar {
+  width: 0;
+  border-right-width: 0;
+  visibility: hidden;
+  transition: width 0.2s var(--ease), border-color 0.2s, visibility 0s 0.2s;
+}
+.sidebar-toggle {
+  position: absolute;
+  top: 50%;
+  left: var(--sidebar-w);
+  z-index: 20;
+  width: 18px;
+  height: 36px;
+  margin: -18px 0 0 -9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--text-muted);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  opacity: 0.55;
+  transition: left 0.2s var(--ease), opacity 0.15s, color 0.15s, margin 0.2s;
+}
+.sidebar-toggle:hover {
+  opacity: 1;
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+.sidebar-hidden .sidebar-toggle {
+  left: 0;
+  margin-left: 2px;
+  border-radius: 0 9px 9px 0;
+  border-left: none;
+  opacity: 0.8;
 }

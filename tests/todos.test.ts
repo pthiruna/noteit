@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { descendantIds, filterTodos, sortTodos, categoryPath } from '../src/shared/todos'
+import { descendantIds, filterTodos, sortGroup, sortTodos, categoryPath } from '../src/shared/todos'
 import type { Todo, TodoData } from '../src/shared/types'
 
 const t = (id: string, o: Partial<Todo> = {}): Todo => ({ id, title: id, categoryId: 'inbox', priority: 0, createdAt: 0, ...o })
@@ -24,6 +24,40 @@ describe('sortTodos', () => {
   it('sorts by title case-insensitively', () => {
     const list = [t('x', { title: 'banana' }), t('y', { title: 'Apple' })]
     expect(sortTodos(list, { key: 'title', dir: 'asc' }).map((x) => x.id)).toEqual(['y', 'x'])
+  })
+})
+
+describe('sortTodos: more attributes', () => {
+  const names = {
+    list: (id: string) => ({ inbox: 'Inbox', work: 'Work', followup: 'Followup' })[id],
+    project: (id: string) => ({ p1: 'Atlas', p2: 'Beacon' })[id],
+    contact: (id: string) => ({ c1: 'Raj Patel', c2: 'Jane Doe' })[id]
+  }
+  const list = [
+    t('a', { categoryId: 'work', projectId: 'p2', contactId: 'c1', priority: 1, createdAt: 1 }),
+    t('b', { categoryId: 'inbox', priority: 4, createdAt: 2, completedAt: 50 }),
+    t('c', { categoryId: 'followup', projectId: 'p1', contactId: 'c2', priority: 4, createdAt: 3, completedAt: 90 }),
+    t('d', { categoryId: 'work', projectId: 'p1', priority: 2, createdAt: 4 })
+  ]
+  const ids = (spec: Parameters<typeof sortTodos>[1]) => sortTodos(list, spec, names).map((x) => x.id)
+  it('sorts by list, project and assignee name, with "none" last either way', () => {
+    expect(ids({ key: 'list', dir: 'asc' })).toEqual(['c', 'b', 'd', 'a'])
+    expect(ids({ key: 'project', dir: 'asc' })).toEqual(['d', 'c', 'a', 'b'])
+    expect(ids({ key: 'project', dir: 'desc' })).toEqual(['a', 'd', 'c', 'b'])
+    expect(ids({ key: 'assignee', dir: 'asc' })).toEqual(['c', 'a', 'd', 'b'])
+  })
+  it('sorts by completion date and breaks ties with a second key', () => {
+    expect(ids({ key: 'completed', dir: 'desc' })).toEqual(['c', 'b', 'd', 'a'])
+    expect(ids({ key: 'list', dir: 'asc', then: 'priority' })).toEqual(['c', 'b', 'd', 'a'])
+    expect(ids({ key: 'priority', dir: 'desc', then: 'title' })).toEqual(['b', 'c', 'd', 'a'])
+    expect(ids({ key: 'project', dir: 'asc', then: 'priority' })).toEqual(['c', 'd', 'a', 'b'])
+  })
+  it('names the groups', () => {
+    expect(sortGroup(list[0], 'project', names)).toBe('Beacon')
+    expect(sortGroup(list[1], 'project', names)).toBe('No project')
+    expect(sortGroup(list[1], 'assignee', names)).toBe('Not assigned')
+    expect(sortGroup(list[1], 'priority', names)).toBe('Urgent priority')
+    expect(sortGroup(list[0], 'due', names)).toBeNull()
   })
 })
 

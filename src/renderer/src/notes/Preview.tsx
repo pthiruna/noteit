@@ -1,6 +1,8 @@
-import { memo, useDeferredValue, useMemo, type RefObject } from 'react'
+import { memo, useDeferredValue, useEffect, useMemo, useRef, type RefObject } from 'react'
 import { resolveNote } from '@shared/links'
+import { parentOf } from '@shared/noteTree'
 import { renderMarkdown } from '../lib/markdown'
+import { renderMermaid } from '../lib/mermaid'
 import { useNotes } from '../store/notes'
 
 /** Scroll the preview so the block that starts at or before `line` is at the top. */
@@ -19,15 +21,35 @@ export function scrollPreviewToLine(container: HTMLElement | null, line: number)
   if (target) container.scrollTop = target.offsetTop - 24
 }
 
-export const Preview = memo(function Preview({ content, containerRef }: { content: string; containerRef: RefObject<HTMLDivElement | null> }) {
+export const Preview = memo(function Preview({
+  content,
+  containerRef,
+  noteId
+}: {
+  content: string
+  containerRef?: RefObject<HTMLDivElement | null>
+  /** Note being shown, when it isn't the open one (e.g. a project's reference note) */
+  noteId?: string
+}) {
   const deferred = useDeferredValue(content)
   const notes = useNotes((s) => s.notes)
-  const html = useMemo(() => renderMarkdown(deferred, { noteExists: (t) => !!resolveNote(t, notes) }), [deferred, notes])
+  const currentId = useNotes((s) => s.currentId)
+  const baseDir = noteId !== undefined ? parentOf(noteId) : currentId ? parentOf(currentId) : ''
+  const html = useMemo(
+    () => renderMarkdown(deferred, { baseDir, noteExists: (t) => !!resolveNote(t, notes, baseDir) }),
+    [deferred, notes, baseDir]
+  )
+  // Draw ```mermaid diagrams after each render
+  const articleRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    void renderMermaid(articleRef.current)
+  }, [html])
 
   return (
     <div
       ref={containerRef}
       className="preview-scroll"
+      tabIndex={-1}
       onClick={(e) => {
         const a = (e.target as HTMLElement).closest('a')
         if (!a) return
@@ -46,7 +68,7 @@ export const Preview = memo(function Preview({ content, containerRef }: { conten
         }
       }}
     >
-      <article className="markdown-body" dangerouslySetInnerHTML={{ __html: html }} />
+      <article ref={articleRef} className="markdown-body" dangerouslySetInnerHTML={{ __html: html }} />
     </div>
   )
 })

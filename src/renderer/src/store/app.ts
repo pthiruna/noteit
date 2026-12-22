@@ -1,7 +1,13 @@
 import { create } from 'zustand'
 import type { Settings, Tab, ThemePref } from '@shared/types'
 
-export type Overlay = null | 'palette' | 'help' | 'quickopen' | 'search' | 'move-category' | 'history'
+/** The note shown when this window is a note window (opened with #note=<id>), else null */
+export const NOTE_WINDOW_ID: string | null = (() => {
+  const m = /(?:^#|&)note=([^&]+)/.exec(typeof location !== 'undefined' ? location.hash : '')
+  return m ? decodeURIComponent(m[1]) : null
+})()
+
+export type Overlay = null | 'palette' | 'help' | 'quickopen' | 'search' | 'move-category' | 'history' | 'settings' | 'link-picker' | 'new-contact' | 'resolve-issue' | 'import-csv'
 
 export interface PromptRequest {
   title: string
@@ -32,6 +38,8 @@ interface AppState {
   prompt: PromptRequest | null
   confirm: ConfirmRequest | null
   toasts: Toast[]
+  /** Section the settings dialog opens at */
+  settingsSection: string | null
   init(settings: Settings): void
   setTab(tab: Tab): void
   setOverlay(overlay: Overlay): void
@@ -47,6 +55,7 @@ export const useApp = create<AppState>((set, get) => ({
   prompt: null,
   confirm: null,
   toasts: [],
+  settingsSection: null,
 
   init: (settings) => set({ settings, tab: settings.lastTab }),
 
@@ -56,14 +65,21 @@ export const useApp = create<AppState>((set, get) => ({
     get().updateSettings({ lastTab: tab })
   },
 
-  setOverlay: (overlay) => set({ overlay }),
+  setOverlay: (overlay) => set(overlay === null ? { overlay, settingsSection: null } : { overlay }),
   toggleOverlay: (overlay) => set({ overlay: get().overlay === overlay ? null : overlay }),
 
   updateSettings: (patch) => {
     const current = get().settings
     if (!current) return
     set({ settings: { ...current, ...patch } })
-    window.api.saveSettings(patch)
+    // A note window keeps its own layout and doesn't change which note/tab the main window reopens
+    const saved: Partial<Settings> = { ...patch }
+    if (NOTE_WINDOW_ID) {
+      delete saved.previewMode
+      delete saved.lastNoteId
+      delete saved.lastTab
+    }
+    if (Object.keys(saved).length) window.api.saveSettings(saved)
   },
 
   cycleTheme: () => {

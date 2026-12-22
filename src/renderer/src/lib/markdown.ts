@@ -3,6 +3,7 @@ import hljs from 'highlight.js/lib/common'
 import MarkdownIt, { type StateCore, type StateInline } from 'markdown-it'
 import taskLists from 'markdown-it-task-lists'
 import { parseWikiLink, type WikiLink } from '@shared/links'
+import { resolveFromFolder } from '@shared/noteTree'
 
 const escapeHtml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -10,7 +11,12 @@ const escapeHtml = (s: string) =>
 export interface RenderEnv {
   /** Whether a [[link]] target names an existing note */
   noteExists?: (target: string) => boolean
+  /** Folder of the note being rendered, for relative image paths ('' = top level) */
+  baseDir?: string
 }
+
+/** Set while rendering so the sanitizer hook can resolve relative image paths */
+let currentBaseDir = ''
 
 const md = new MarkdownIt({
   html: true,
@@ -34,6 +40,38 @@ md.core.ruler.push('source_lines', (state: StateCore) => {
     if (token.map && token.level === 0 && token.nesting !== -1) token.attrSet('data-line', String(token.map[0] + 1))
   }
 })
+
+// [](url) — a link without a name shows the URL itself
+md.core.ruler.push('empty_link_text', (state: StateCore) => {
+  for (const block of state.tokens) {
+    const kids = block.children
+    if (!kids) continue
+    for (let i = 0; i < kids.length - 1; i++) {
+      if (kids[i].type === 'link_open' && kids[i + 1].type === 'link_close') {
+        const href = String(kids[i].attrGet('href') ?? '')
+        const text = new state.Token('text', '', 0)
+        let shown = href
+        try {
+          shown = decodeURI(href)
+        } catch {
+          /* keep as written */
+        }
+        text.content = shown.replace(/^mailto:/i, '')
+        kids.splice(i + 1, 0, text)
+      }
+    }
+  }
+})
+
+// ```mermaid fences become placeholders; the preview draws them (see lib/mermaid.ts)
+const defaultFence = md.renderer.rules.fence!
+md.renderer.rules.fence = (tokens, idx, options, env, self) => {
+  const t = tokens[idx]
+  if (t.info.trim().toLowerCase() !== 'mermaid') return defaultFence(tokens, idx, options, env, self)
+  const line = t.attrGet('data-line')
+  // The diagram source stays as the block's text (the sanitizer strips attribute values containing "-->")
+  return `<div class="mermaid-block"${line ? ` data-line="${line}"` : ''}><pre class="mermaid-source">${escapeHtml(t.content)}</pre></div>\n`
+}
 
 // [[Note title]], [[Note title|shown text]], [[Note title#Heading]]
 md.inline.ruler.before('link', 'wikilink', (state: StateInline, silent: boolean) => {
@@ -68,11 +106,22 @@ const isRelative = (src: string) => !!src && !/^[a-z][a-z0-9+.-]*:/i.test(src) &
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   if (node.tagName === 'IMG') {
     const src = node.getAttribute('src') ?? ''
-    if (isRelative(src)) node.setAttribute('src', `noteit-file://notes/${src.replace(/^\.\//, '')}`)
+    if (isRelative(src)) {
+      let path = src
+      try {
+        path = decodeURI(src)
+      } catch {
+        /* keep as written */
+      }
+      const rel = resolveFromFolder(currentBaseDir, path.replace(/[?#].*$/, ''))
+      if (rel) node.setAttribute('src', `noteit-file://notes/${rel.split('/').map(encodeURIComponent).join('/')}`)
+      else node.removeAttribute('src')
+    }
     node.setAttribute('loading', 'lazy')
   }
 })
 
 export function renderMarkdown(source: string, env: RenderEnv = {}): string {
+  currentBaseDir = env.baseDir ?? ''
   return DOMPurify.sanitize(md.render(source, { ...env }), { ADD_ATTR: ['data-line', 'target', 'data-note', 'data-heading'] })
 }

@@ -1,6 +1,8 @@
 import type { Category, SortSpec, Todo, TodoData } from './types'
 
 export const INBOX_ID = 'inbox'
+/** Default list for tasks handed to (or waiting on) a contact */
+export const FOLLOWUP_ID = 'followup'
 
 export const SMART_VIEWS = ['all', 'today', 'upcoming', 'overdue', 'completed'] as const
 export type SmartView = (typeof SMART_VIEWS)[number]
@@ -11,10 +13,39 @@ export type ViewKey = SmartView | `cat:${string}`
 export const PRIORITY_LABELS = ['None', 'Low', 'Medium', 'High', 'Urgent'] as const
 
 export const SORT_LABELS: Record<SortSpec['key'], string> = {
-  created: 'Date created',
   due: 'Due date',
   priority: 'Priority',
-  title: 'Title'
+  created: 'Date created',
+  title: 'Title',
+  list: 'List',
+  project: 'Project',
+  assignee: 'Assigned to',
+  completed: 'Date completed'
+}
+
+/** Order of the keys in menus and for `s` */
+export const SORT_KEYS = Object.keys(SORT_LABELS) as SortSpec['key'][]
+
+/** The direction a key reads best in: A→Z and soonest first, but newest and highest first */
+export const NATURAL_DIR: Record<SortSpec['key'], 'asc' | 'desc'> = {
+  due: 'asc',
+  priority: 'desc',
+  created: 'desc',
+  title: 'asc',
+  list: 'asc',
+  project: 'asc',
+  assignee: 'asc',
+  completed: 'desc'
+}
+
+/** Keys that split the list into headed groups */
+export const GROUPED_SORTS: SortSpec['key'][] = ['list', 'project', 'assignee', 'priority']
+
+/** Names for sorting and grouping by list, project and assignee */
+export interface SortNames {
+  list?: (id: string) => string | undefined
+  project?: (id: string) => string | undefined
+  contact?: (id: string) => string | undefined
 }
 
 export const DEFAULT_SORT: SortSpec = { key: 'created', dir: 'desc' }
@@ -24,10 +55,12 @@ export function defaultTodoData(): TodoData {
     version: 1,
     categories: [
       { id: INBOX_ID, name: 'Inbox' },
+      { id: FOLLOWUP_ID, name: 'Followup' },
       { id: 'personal', name: 'Personal' },
       { id: 'work', name: 'Work' }
     ],
-    todos: []
+    todos: [],
+    seeded: [FOLLOWUP_ID]
   }
 }
 
@@ -110,29 +143,60 @@ export function filterTodos(
   )
 }
 
+/** The value a todo is sorted by; undefined/'' means "none" and always sorts last */
+function sortValue(t: Todo, key: SortSpec['key'], names: SortNames): string | number | undefined {
+  switch (key) {
+    case 'created':
+      return t.createdAt
+    case 'priority':
+      return t.priority
+    case 'title':
+      return t.title
+    case 'due':
+      return t.due
+    case 'completed':
+      return t.completedAt
+    case 'list':
+      return names.list?.(t.categoryId) ?? t.categoryId
+    case 'project':
+      return t.projectId ? names.project?.(t.projectId) : undefined
+    case 'assignee':
+      return t.contactId ? names.contact?.(t.contactId) : undefined
+  }
+}
+
+function compareBy(a: Todo, b: Todo, key: SortSpec['key'], dir: 'asc' | 'desc', names: SortNames): number {
+  const va = sortValue(a, key, names)
+  const vb = sortValue(b, key, names)
+  const noneA = va === undefined || va === ''
+  const noneB = vb === undefined || vb === ''
+  if (noneA || noneB) return noneA && noneB ? 0 : noneA ? 1 : -1
+  const sign = dir === 'asc' ? 1 : -1
+  return sign * (typeof va === 'number' && typeof vb === 'number' ? va - vb : String(va).localeCompare(String(vb), undefined, { sensitivity: 'base', numeric: true }))
+}
+
 /**
- * Sort todos. Todos without a due date always sort after dated ones,
- * whichever direction is chosen. Ties break on newest first.
+ * Sort todos by a key, then the optional tie-breaker, then newest first.
+ * Tasks with nothing to sort by (no due date, no project, nobody assigned…) always go last, whichever
+ * direction is chosen. Without a tie-breaker, due dates break ties on priority.
  */
-export function sortTodos(todos: Todo[], spec: SortSpec): Todo[] {
-  const sign = spec.dir === 'asc' ? 1 : -1
-  const tie = (a: Todo, b: Todo) => b.createdAt - a.createdAt
-  return [...todos].sort((a, b) => {
-    switch (spec.key) {
-      case 'created':
-        return sign * (a.createdAt - b.createdAt) || a.title.localeCompare(b.title)
-      case 'priority':
-        return sign * (a.priority - b.priority) || tie(a, b)
-      case 'title':
-        return sign * a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }) || tie(a, b)
-      case 'due': {
-        if (!a.due && !b.due) return tie(a, b)
-        if (!a.due) return 1
-        if (!b.due) return -1
-        return sign * a.due.localeCompare(b.due) || b.priority - a.priority || tie(a, b)
-      }
-    }
-  })
+export function sortTodos(todos: Todo[], spec: SortSpec, names: SortNames = {}): Todo[] {
+  const then = spec.then ?? (spec.key === 'due' ? 'priority' : spec.key === 'created' ? 'title' : undefined)
+  return [...todos].sort(
+    (a, b) =>
+      compareBy(a, b, spec.key, spec.dir, names) ||
+      (then && then !== spec.key ? compareBy(a, b, then, NATURAL_DIR[then], names) : 0) ||
+      b.createdAt - a.createdAt
+  )
+}
+
+/** Heading for a todo's group when sorting by list, project, assignee or priority */
+export function sortGroup(t: Todo, key: SortSpec['key'], names: SortNames): string | null {
+  if (!GROUPED_SORTS.includes(key)) return null
+  if (key === 'priority') return t.priority ? `${PRIORITY_LABELS[t.priority]} priority` : 'No priority'
+  const v = sortValue(t, key, names)
+  if (v === undefined || v === '') return key === 'project' ? 'No project' : key === 'assignee' ? 'Not assigned' : 'No list'
+  return String(v)
 }
 
 export function countFor(data: TodoData, view: ViewKey, today: string): number {

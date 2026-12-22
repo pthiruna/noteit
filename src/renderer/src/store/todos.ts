@@ -12,6 +12,9 @@ export interface NewTodo {
   due?: string | null
   priority?: Priority
   categoryId?: string
+  projectId?: string
+  initiativeId?: string
+  contactId?: string
 }
 
 interface TodosState {
@@ -32,7 +35,7 @@ interface TodosState {
   /** Folder being moved with the list picker */
   moveFolderId: string | null
   /** Draft for the quick-add bar */
-  draft: { priority: Priority; due?: string; categoryId?: string }
+  draft: { priority: Priority; due?: string; categoryId?: string; projectId?: string; initiativeId?: string; contactId?: string }
 
   load(): Promise<void>
   commit(mutate: (d: TodoData) => TodoData): void
@@ -130,10 +133,13 @@ export const useTodos = create<TodosState>((set, get) => ({
       categoryId: data.categories.some((c) => c.id === categoryId) ? categoryId : INBOX_ID,
       priority: input.priority ?? draft.priority,
       due,
-      createdAt: Date.now()
+      createdAt: Date.now(),
+      ...(input.projectId && { projectId: input.projectId, initiativeId: input.initiativeId }),
+      ...(input.contactId && { contactId: input.contactId })
     }
     get().commit((d) => ({ ...d, todos: [todo, ...d.todos] }))
-    set({ selectedId: todo.id, marked: [], draft: { priority: 0, categoryId: draft.categoryId } })
+    // List and project stay chosen for the next task; priority and date reset
+    set({ selectedId: todo.id, marked: [], draft: { priority: 0, categoryId: draft.categoryId, projectId: draft.projectId, initiativeId: draft.initiativeId } })
     return todo
   },
 

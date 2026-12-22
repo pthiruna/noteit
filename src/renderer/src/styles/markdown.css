@@ -210,3 +210,33 @@
   margin: 0.6em 0;
   box-shadow: 0 0 0 1px var(--border);
 }
+
+/* Mermaid diagrams */
+.markdown-body .mermaid-block {
+  margin: 0.6em 0 1em;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+  overflow-x: auto;
+  text-align: center;
+}
+.markdown-body .mermaid-block svg {
+  max-width: 100%;
+  height: auto;
+}
+.markdown-body .mermaid-source {
+  text-align: left;
+  margin: 0;
+  color: var(--text-faint);
+  font-size: 12px;
+  background: none;
+}
+.markdown-body .mermaid-error {
+  text-align: left;
+  margin: 0;
+  font-size: 12px;
+  color: var(--danger);
+  white-space: pre-wrap;
+  background: none;
+}

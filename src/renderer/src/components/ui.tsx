@@ -53,6 +53,14 @@ export function Popover({
     setPos({ top, left, visible: true })
   }, [anchor, align])
 
+  // It renders hidden while it measures, and hidden elements can't take focus, so autoFocus inside
+  // misses: once visible, focus its first field (unless something inside already has focus)
+  useEffect(() => {
+    const el = ref.current
+    if (!pos.visible || !el || el.contains(document.activeElement)) return
+    el.querySelector<HTMLElement>('input, textarea, [data-autofocus]')?.focus()
+  }, [pos.visible])
+
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) onClose()

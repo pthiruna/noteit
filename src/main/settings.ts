@@ -8,10 +8,26 @@ const defaults: Settings = {
   lastTab: 'notes',
   lastNoteId: null,
   previewMode: 'split',
+  splitRatio: 0.5,
+  sidebarHidden: false,
   vimMode: true,
   showCompleted: false,
   lastTodoView: 'all',
   todoSort: {},
+  defaultTodoSort: { key: 'created', dir: 'desc' },
+  jjEscape: true,
+  contactLinkTemplate: '',
+  lastSelected: {},
+  noteFoldersCollapsed: [],
+  appLinkTemplate: '',
+  projectSection: 'summary',
+  domainsCollapsed: [],
+  tool: 'calendar',
+  reminders: { sound: 'Glass', repeatSound: true, snoozeMinutes: 10 },
+  pomodoro: { sound: 'chime', volume: 0.7, notify: true, autoFloat: true },
+  calcHistory: [],
+  calendar: { view: 'month', sources: { todos: true, milestones: true, releases: true }, showDone: false },
+  defaultResolution: 'months',
   window: { width: 1280, height: 820 }
 }
 
@@ -21,7 +37,12 @@ const file = () => path.join(app.getPath('userData'), 'settings.json')
 export function getSettings(): Settings {
   if (cache) return cache
   try {
-    cache = { ...defaults, ...JSON.parse(fs.readFileSync(file(), 'utf8')) }
+    const saved = JSON.parse(fs.readFileSync(file(), 'utf8'))
+    // Renamed settings
+    if (saved.initiativesCollapsed && !saved.domainsCollapsed) saved.domainsCollapsed = saved.initiativesCollapsed
+    delete saved.initiativesCollapsed
+    if (saved.projectSection === 'reference') saved.projectSection = 'summary'
+    cache = { ...defaults, ...saved }
   } catch {
     cache = { ...defaults }
   }

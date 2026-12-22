@@ -418,3 +418,245 @@
   align-items: center;
   gap: 6px;
 }
+
+/* ── Note tree ──────────────────────────────────────── */
+.note-list.tree {
+  padding: 2px 6px 40px;
+}
+.note-list.drop-root {
+  box-shadow: inset 0 0 0 2px var(--accent-soft);
+  border-radius: var(--radius);
+}
+.tree-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: var(--radius);
+  margin-bottom: 1px;
+  transition: background 0.1s;
+  cursor: default;
+}
+.tree-row.note {
+  align-items: flex-start;
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+.tree-row:hover {
+  background: var(--hover);
+}
+.tree-row.active {
+  background: var(--active);
+}
+.note-list:focus .tree-row.active {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.note-list:focus .tree-row.active .note-item-meta,
+.note-list:focus .tree-row.active .note-item-date,
+.note-list:focus .tree-row.active .tree-icon,
+.note-list:focus .tree-row.active .tree-count {
+  color: rgba(255, 255, 255, 0.8);
+}
+.tree-row.dragging {
+  opacity: 0.45;
+}
+.tree-row.drop-into {
+  background: var(--accent-soft) !important;
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.tree-icon {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+.tree-row.note .tree-icon {
+  margin-top: 2px;
+}
+.tree-row.folder .tree-icon {
+  color: var(--accent);
+}
+.tree-row.folder .chevron {
+  display: inline-flex;
+  width: 14px;
+  justify-content: center;
+  color: var(--text-faint);
+}
+.tree-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tree-text {
+  flex: 1;
+  min-width: 0;
+}
+.tree-count {
+  font-size: 11px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+.tree-actions {
+  display: none;
+  gap: 1px;
+}
+.tree-row.folder:hover .tree-actions {
+  display: inline-flex;
+}
+.tree-row.folder:hover .tree-count {
+  display: none;
+}
+.note-path {
+  color: var(--text-faint);
+  font-size: 13px;
+  margin-right: -4px;
+  white-space: nowrap;
+}
+.picker-path {
+  margin-left: 8px;
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+/* Linked from (backlinks) */
+.linked-from {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px 16px 6px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.linked-from-label {
+  font-weight: 600;
+  margin-right: 2px;
+}
+.linked-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 11px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.linked-chip:hover {
+  filter: brightness(1.08);
+}
+.linked-chip-folder {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-faint);
+}
+
+.preview-scroll:focus {
+  outline: none;
+}
+
+/* ── Note windows (⌘⇧O) ─────────────────────────────── */
+.note-window {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg);
+}
+.note-window-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 42px;
+  flex-shrink: 0;
+  padding: 0 10px 0 84px; /* room for the traffic lights */
+  border-bottom: 1px solid var(--border);
+  background: var(--titlebar);
+  -webkit-app-region: drag;
+}
+.note-window-bar button,
+.note-window-bar .segmented {
+  -webkit-app-region: no-drag;
+}
+.note-window-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.note-title.static {
+  margin-left: 0;
+  padding: 0;
+  max-width: none;
+}
+.note-title.static:hover {
+  background: none;
+}
+/* Native full screen hides the traffic lights: no need to leave room for them */
+:fullscreen .note-window-bar {
+  padding-left: 16px;
+}
+.note-window .note-body {
+  flex: 1;
+  min-height: 0;
+}
+
+/* Key hints under the / and [[ suggestion menus */
+.cm-tooltip.note-completions::after {
+  content: '↑↓ or ⌃J/⌃K choose · Tab or ↩ insert · Esc close';
+  display: block;
+  padding: 5px 10px;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* Resizable split: the editor takes --split of the width */
+.note-body.mode-split .editor-pane {
+  flex: var(--split, 0.5) 1 0;
+}
+.note-body.mode-split .preview-pane {
+  flex: calc(1 - var(--split, 0.5)) 1 0;
+  border-left: none;
+}
+.split-divider {
+  position: relative;
+  flex: 0 0 7px;
+  margin: 0 -3px;
+  z-index: 3;
+  cursor: col-resize;
+  outline: none;
+  touch-action: none;
+}
+.split-divider-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 1px;
+  background: var(--border);
+  transition: background 0.15s, width 0.15s, left 0.15s;
+}
+.split-divider:hover .split-divider-grip,
+.split-divider:focus-visible .split-divider-grip,
+.split-divider.dragging .split-divider-grip {
+  left: 2px;
+  width: 3px;
+  background: var(--accent);
+}
+.note-body:has(.split-divider.dragging) {
+  cursor: col-resize;
+  user-select: none;
+}
+.note-body:has(.split-divider.dragging) .pane {
+  pointer-events: none;
+}

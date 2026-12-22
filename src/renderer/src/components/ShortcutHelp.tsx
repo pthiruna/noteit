@@ -58,7 +58,16 @@ const QUICK_ADD: [string[], string][] = [
   [['@high'], 'Priority (@urgent @medium @low)'],
   [['!1', '–', '!4'], 'Priority low → urgent'],
   [['#work/proj'], 'Put in a list'],
+  [['+atlas/launch'], 'Link to a project / initiative'],
+  [['>jane'], 'Assign to a contact (goes in Followup)'],
   [['@nodate'], 'No due date']
+]
+
+const NOTE_TREE: [string[], string][] = [
+  [['h', '/', 'l'], 'Collapse / expand folder'],
+  [['a'], 'New folder'],
+  [['F2'], 'Rename note or folder'],
+  [['drag'], 'Move notes and folders']
 ]
 
 const LINKS: [string[], string][] = [
@@ -66,7 +75,62 @@ const LINKS: [string[], string][] = [
   [['[[Note|text]]'], 'Link with custom text'],
   [['[[Note#Heading]]'], 'Link to a heading'],
   [['⌘', 'click'], 'Open link in the editor'],
-  [['⌘', 'V'], 'Paste an image → attachments/']
+  [['⌘', 'V'], 'Paste an image → attachments/; a URL → [name](url)'],
+  [['⌘', '⌥', 'V'], 'Paste the copied URL as a link'],
+  [['⌘', '⌥', '1', '–', '3'], 'Notes layout: editor / split / preview (⌘E cycles)'],
+  [['drag', '|'], 'Split view: resize editor / preview (double-click: half and half)'],
+  [['⌘', '⇧', 'O'], 'Open the note in a new window (⌘↩ in ⌘P, ⌥↩ in the list)'],
+  [['⌃', '⌘', 'F'], 'Full screen (in a note window)']
+]
+
+const RECORD_KEYS: [string[], string][] = [
+  [['⌘', '3'], 'Issues (n new, 1/2/3 status, o open its note, ⌘⇧R note)'],
+  [['⌘', '4', '/', '5', '/', '6'], 'Projects / Applications / Contacts'],
+  [['j', '/', 'k'], 'Move in the list'],
+  [['n'], 'New (or ⌘N)'],
+  [['e'], 'Edit (or ↩, double-click)'],
+  [['⌘', '↩'], 'Save the form (Esc cancels)'],
+  [['/'], 'Search (or ⌘F)'],
+  [['⌫'], 'Delete (with Undo)'],
+  [['↩'], 'Link / unlink in the link picker'],
+  [['⇧', 'D'], 'New domain (Projects)'],
+  [['m'], 'Move project to a domain (or drag)'],
+  [['⌘', '⌥', '1', '/', '2'], 'Project: Summary / Planning'],
+  [['⌘', 'E'], 'Plan: edit (creates one if needed)'],
+  [['⌘', 'I'], 'Plan: new initiative'],
+  [['⌘', 'T'], 'Plan: new task in the selected initiative'],
+  [['⌘', '⇧', 'M'], 'Plan: new milestone on the selected task'],
+  [['⌥', '1', '–', '5'], 'Plan: milestone colour (in its editor)'],
+  [['⌘', 'S'], 'Plan: save (Esc cancels)'],
+  [['⌘', '⇧', 'T'], 'Plan: tags of the selected initiative / task (editing)'],
+  [['⌘', '⇧', 'U'], 'Plan: link of the selected initiative / task (editing)'],
+  [['⌥', '↑', '/', '↓'], 'Plan: reorder the selected row'],
+  [['⌘', '⇧', 'C'], 'New contact for this project / application'],
+  [['⌘', '⇧', 'R'], 'Open the project reference note'],
+  [['⌘', '7'], 'Tools'],
+  [['⌘', '⇧', 'K'], 'Calendar'],
+  [['⌘', '⇧', '='], 'Calculator (↩ keep, ↑↓ history, Tab last answer)'],
+  [['⌘', '⇧', 'E'], 'Open the notes folder in VS Code'],
+  [['⌘', '⇧', 'P'], 'Pomodoro (type 25, 1h30, 90s; Space start/pause)'],
+  [['⌘', '⇧', 'A'], 'Reminders (type “5pm call mom”, “in 20 min stretch”)'],
+  [['⌥', '1', '–', '5'], 'Switch tools (in Tools; or 1–5 in the list)'],
+  [['h', '/', 'l'], 'Calendar: previous / next'],
+  [['v'], 'Calendar: month / agenda'],
+  [['1', '2', '3'], 'Calendar: show / hide todos, milestones, releases']
+]
+
+const SLASH: [string[], string][] = [
+  [['Tab', '↩'], 'Insert the highlighted suggestion'],
+  [['⌃J', '⌃K'], 'Move down / up in the list (also ↑↓, ⌃N/⌃P)'],
+  [['/table 3x4'], 'Blank table: 3 rows × 4 columns (Tab moves cell to cell)'],
+  [['⌃K'], 'In (or with) a table selected: line up its columns'],
+  [['/code js'], 'Code block'],
+  [['/todo', '/h2', '/quote'], 'Checklist, heading, quote'],
+  [['/date', '/now'], 'Today’s date / date and time'],
+  [['/link'], 'Link another note ([[…]])'],
+  [['/url'], 'Link from the copied URL'],
+  [['/flowchart', '/sequence'], 'Mermaid diagram samples'],
+  [['/gantt', '/pie', '/er'], '…also /state /class /mindmap /timeline /journey']
 ]
 
 const VIM_KEYS: [string[], string][] = [
@@ -79,7 +143,12 @@ const VIM_KEYS: [string[], string][] = [
   [['ciw', 'dap'], 'Text objects'],
   [['/', 'n', 'N'], 'Search in note'],
   [[':w'], 'Save'],
-  [['u', '⌃R'], 'Undo / redo']
+  [['u', '⌃R'], 'Undo / redo'],
+  [['⌃F', '⌃B'], 'Page down / up'],
+  [['⌃D', '⌃U'], 'Half page down / up'],
+  [['gg', 'G'], 'Top / bottom of the note'],
+  [['zz'], 'Centre the cursor line'],
+  [['fn↓', 'fn↑'], 'Page down / up (without vim)']
 ]
 
 function Section({ title, rows }: { title: string; rows: [string[], string][] }) {
@@ -128,8 +197,10 @@ export function ShortcutHelp() {
           <Section title="Quick add (type in the task)" rows={QUICK_ADD} />
           <Section title="Date picker" rows={DATE_KEYS} />
           <Section title="Vim (in the editor)" rows={VIM_KEYS} />
+          <Section title="Projects, Applications, Contacts" rows={RECORD_KEYS} />
           <Section title="Links & images" rows={LINKS} />
-          <Section title="Note list" rows={[[['j', '/', 'k'], 'Move'], [['↩'], 'Open in editor'], [['⌫'], 'Delete note']]} />
+          <Section title="Slash commands (in a note)" rows={SLASH} />
+          <Section title="Note list" rows={[[['j', '/', 'k'], 'Move'], [['↩'], 'Open in editor'], [['⌫'], 'Delete note'], ...NOTE_TREE]} />
         </div>
       </div>
     </Modal>

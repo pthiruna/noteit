@@ -6,13 +6,14 @@ import { Highlight, Kbd } from '../components/ui'
 import { relativeTime } from '../lib/dates'
 import { useApp } from '../store/app'
 import { useNotes } from '../store/notes'
+import { openNoteInWindow } from './openWindow'
 
 export function QuickOpen() {
   const notes = useNotes((s) => s.notes)
   const [query, setQuery] = useState('')
   const close = () => useApp.getState().setOverlay(null)
   const fuse = useMemo(
-    () => new Fuse(notes, { keys: [{ name: 'title', weight: 3 }, { name: 'excerpt', weight: 1 }], threshold: 0.4, includeMatches: true, ignoreLocation: true }),
+    () => new Fuse(notes, { keys: [{ name: 'title', weight: 3 }, { name: 'folder', weight: 1 }, { name: 'excerpt', weight: 1 }], threshold: 0.4, includeMatches: true, ignoreLocation: true }),
     [notes]
   )
 
@@ -25,7 +26,12 @@ export function QuickOpen() {
       return {
         id: item.id,
         icon: <FileText size={15} />,
-        label: <Highlight text={item.title} ranges={ranges} />,
+        label: (
+          <>
+            <Highlight text={item.title} ranges={ranges} />
+            {item.folder && <span className="picker-path">{item.folder}</span>}
+          </>
+        ),
         sub: item.excerpt,
         right: relativeTime(item.mtime)
       }
@@ -48,12 +54,15 @@ export function QuickOpen() {
         <>
           <span><Kbd keys={['↑', '↓']} /> navigate</span>
           <span><Kbd keys={['↩']} /> open</span>
+          <span><Kbd keys={['⌘', '↩']} /> new window</span>
           <span><Kbd keys={['⌘', '⇧', 'F']} /> search contents</span>
         </>
       }
-      onSelect={async (item) => {
+      onSelect={async (item, mods) => {
         close()
         const store = useNotes.getState()
+        // ⌘↩: open in a new window instead
+        if (mods?.meta && !item.id.startsWith('create:')) return void openNoteInWindow(item.id)
         if (item.id.startsWith('create:')) {
           const meta = await window.api.createNote(item.id.slice(7))
           await store.refresh()

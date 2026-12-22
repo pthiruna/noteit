@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { searchNotes } from '../src/shared/search'
-import { resolveInside, sanitizeTitle } from '../src/main/safe-path'
+import { resolveFolder, resolveInside, sanitizeTitle } from '../src/main/safe-path'
 
 const docs = [
   { id: 'Groceries.md', title: 'Groceries', content: '# Groceries\n- apples\n- oat milk', mtime: 1 },
@@ -39,7 +39,15 @@ describe('searchNotes', () => {
 describe('path safety', () => {
   it('rejects ids that escape the notes folder', () => {
     expect(() => resolveInside('/notes', '../secret.md')).toThrow()
-    expect(() => resolveInside('/notes', 'sub/x.md')).toThrow()
+    expect(resolveInside('/notes', 'Work/2027/x.md')).toBe('/notes/Work/2027/x.md')
+    expect(() => resolveInside('/notes', 'Work/../../x.md')).toThrow()
+    expect(() => resolveInside('/notes', '/etc/x.md')).toThrow()
+    expect(() => resolveInside('/notes', '.history/x.md')).toThrow()
+    expect(() => resolveInside('/notes', 'a\\b.md')).toThrow()
+    expect(() => resolveInside('/notes', 'a//b.md')).toThrow()
+    expect(resolveFolder('/notes', '')).toBe('/notes')
+    expect(resolveFolder('/notes', 'Project Reference')).toBe('/notes/Project Reference')
+    expect(() => resolveFolder('/notes', '..')).toThrow()
     expect(() => resolveInside('/notes', 'x.txt')).toThrow()
     expect(resolveInside('/notes', 'Ideas.md')).toBe('/notes/Ideas.md')
   })
